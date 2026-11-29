@@ -2,7 +2,7 @@
 
 Testing-Library-style component testing for Leptos: render a component to HTML
 under a reactive owner and assert on it, **natively** (no browser, no
-`wasm-bindgen-test`). The fast inner-loop complement to the playwright-rust e2e
+`wasm-bindgen-test`). The fast inner-loop complement to the playwright-rs e2e
 gate.
 
 ## Demand-driven (the governing rule)

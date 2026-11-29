@@ -40,7 +40,7 @@ roadmap** in [`../PLAN.md`](../PLAN.md). All items are pulled on demand.
 | # | Story | Doc |
 |---|---|---|
 | D1 | Render a component and assert on its markup natively | [D1](D1-render-and-assert.md) |
-| D4 | Query the SSR output by CSS selector (`Dom`: count/find/find_all/texts/attrs) | [D4](D4-query-by-selector.md) |
+| D4 | Query the SSR output by CSS selector (`Dom`: count/find/find_all/texts/text_contents/attrs, `root`, `Element::style`) | [D4](D4-query-by-selector.md) |
 
 **Backlog** (native — leptotes's lane; pull when a test needs it)
 

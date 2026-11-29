@@ -4,9 +4,9 @@ Native component tests for [Leptos](https://leptos.dev): render a
 component to its HTML in a plain `#[test]` and assert on the result, with
 no browser and no `wasm-bindgen-test` runner.
 
-**Status:** early. The API is `render`, `count`, and `dom` with its
-queries, and it grows only when a component test needs something more. It
-is not on crates.io yet.
+**Status:** early. The API is `render` and `dom` with its queries, and it
+grows only when a component test needs something more. It is not on
+crates.io yet.
 
 ## What it does
 
@@ -19,9 +19,9 @@ elements by CSS selector and read their text and attributes. The test
 runner is whatever you already use (`cargo test` or `cargo nextest run`).
 
 It sees the initial render only. Clicks, layout, visibility, and anything
-that happens after hydration need a real browser, so they belong in an
-end-to-end test (for example with
-[playwright-rust](https://github.com/padamson/playwright-rust)).
+that happens after hydration need a real browser, so they belong in a
+browser test (for example with
+[`playwright-rs`](https://docs.rs/playwright-rs)).
 [`docs/PLAN.md`](docs/PLAN.md) draws that line in more detail and lists
 what may come next.
 
@@ -54,10 +54,10 @@ fn greeting_renders_the_name() {
 
 #[test]
 fn list_renders_one_item_per_entry() {
-    let html = leptotes::render(|| {
+    let dom = leptotes::dom(|| {
         view! { <ul>{["a", "b", "c"].into_iter().map(|i| view! { <li>{i}</li> }).collect_view()}</ul> }
     });
-    assert_eq!(leptotes::count(&html, "<li>"), 3);
+    assert_eq!(dom.texts("li"), ["a", "b", "c"], "{dom}");
 }
 ```
 
@@ -76,10 +76,12 @@ elements in document order:
 | `find(sel)` | the one `Element` that matches; panics otherwise, printing the HTML as parsed |
 | `find_all(sel)` | every `Element` that matches |
 | `texts(sel)` | the text of each match |
-| `attrs(sel, name)` | the value of `name` on each match that has it |
+| `text_contents(sel)` | the text content of each match, whitespace kept |
+| `attrs(sel, name)` | the value of `name` on each match, `None` where a match lacks it |
 
-An `Element` has `text()`, `text_content()`, and `attr(name)`, and the same
-five queries, which see only its descendants. `text_content()` is the
+An `Element` has `text()`, `text_content()`, `attr(name)`, and
+`style(property)`, and the same six queries, which see only its
+descendants. `text_content()` is the
 element's `textContent`, whitespace kept, for a `<pre>`'s code or a
 `<style>`'s stylesheet. It is the text a browser's parser yields, not the
 source: a newline directly after `<pre>` or `<textarea>` is dropped, CR and
@@ -88,12 +90,18 @@ CRLF become LF, and entities are decoded, except in an HTML `<style>` or
 `text()` is the same with whitespace trimmed and collapsed (a non-breaking
 space stays), so it compares exactly. Both join adjacent elements with
 nothing between (`<h1>A</h1><p>B</p>` reads `AB`), as `textContent` does.
+`style("padding-left")` reads one property's declared value out of the
+`style` attribute (an earlier `!important` one over a later plain one, as
+a browser does), so a test does not depend on the `;` Leptos writes after
+each declaration. It does not expand a shorthand: `padding` neither
+answers for `padding-left` nor resets it.
 
-`:scope > *` selects the top-level elements, of a `Dom` or of an
-`Element`, so `dom.find(":scope > *")` is the one element a component
-renders at its root, and fails if it renders more (a whole document's top
-level is what its `<head>` and `<body>` held). A `Dom` prints as the
-rendered HTML, so `"{dom}"` makes a failure message show what was rendered.
+`dom.root()` is the one element a component renders at its root, and
+panics if it renders none or more than one; text beside it is not
+counted (a whole document's top level is what its `<head>` and `<body>`
+held). `:scope > *` selects the top-level elements, of a `Dom` or of an
+`Element`. A `Dom` prints as the rendered HTML, so `"{dom}"` makes a
+failure message show what was rendered.
 
 ```rust
 use leptos::prelude::*;
@@ -106,7 +114,7 @@ fn the_menu_marks_the_build_being_viewed() {
             <option value="0.14.0" selected>"v0.14.0"</option>
         </select>
     });
-    assert_eq!(dom.attrs("option", "value"), ["dev", "0.14.0"], "{dom}");
+    assert_eq!(dom.attrs("option", "value"), [Some("dev"), Some("0.14.0")], "{dom}");
     assert_eq!(dom.find("option[selected]").text(), "v0.14.0", "{dom}");
 }
 ```

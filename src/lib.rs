@@ -1,12 +1,10 @@
 //! Minimal component testing for Leptos.
 //!
 //! `leptotes` (Greek λεπτότης, "fineness, delicacy") renders a Leptos view to an
-//! HTML string under a fresh reactive owner so components can be asserted on in
-//! fast, native unit tests — no browser, no `wasm-bindgen-test` runner. It is the
-//! cheap inner-loop complement to the playwright-rust end-to-end gate.
-//!
-//! Its capabilities are **pulled by demand**: a new helper lands when a
-//! consumer's component test needs it. See `docs/PLAN.md`.
+//! HTML string under a fresh reactive owner, so that fast, native unit tests can
+//! assert on a component — no browser, no `wasm-bindgen-test` runner. It is the
+//! cheap inner-loop complement to [`playwright-rs`](https://docs.rs/playwright-rs)
+//! browser tests.
 //!
 //! ```
 //! use leptos::prelude::*;
@@ -27,7 +25,7 @@
 //!         <option value="0.14.0" selected>"v0.14.0"</option>
 //!     </select>
 //! });
-//! assert_eq!(dom.attrs("option", "value"), ["dev", "0.14.0"], "{dom}");
+//! assert_eq!(dom.attrs("option", "value"), [Some("dev"), Some("0.14.0")], "{dom}");
 //! assert_eq!(dom.find("option[selected]").text(), "v0.14.0", "{dom}");
 //! ```
 
@@ -54,13 +52,6 @@ where
 {
     let owner = Owner::new();
     owner.with(|| view_fn().to_html())
-}
-
-/// Number of non-overlapping occurrences of `needle` in `haystack`. To count
-/// elements in rendered HTML by selector, use [`Dom::count`].
-#[must_use]
-pub fn count(haystack: &str, needle: &str) -> usize {
-    haystack.matches(needle).count()
 }
 
 #[cfg(test)]
@@ -100,10 +91,5 @@ mod tests {
             view! { <span>{use_context::<i32>().unwrap_or(-1)}</span> }
         });
         assert_eq!(html, "<span>42</span>");
-    }
-
-    #[test]
-    fn count_does_not_count_overlapping_matches() {
-        assert_eq!(count("aaaa", "aa"), 2);
     }
 }

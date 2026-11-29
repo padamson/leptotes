@@ -28,6 +28,19 @@ and fails with the markup in front of me.
   - [x] `Element::text_content` keeps whitespace, and `text` collapses it
   - [x] both leave out the `<!>` markers, also in a `<style>`, `<script>`,
         or `<textarea>`, where the parser reads a marker as text
+- **D4.2 — what theoria and pyle hit on adopting `Dom`** (pulled by
+  theoria's controls and story-nav tests and pyle's version bar, hero,
+  landing page, and stylesheet tests)
+  - [x] `attrs` keeps a `None` in place of a match without the attribute,
+        so a positional claim (`[None, Some("page")]`) is one query
+  - [x] `text_contents` beside `texts`
+  - [x] `Dom::root()`, which panics on an empty render as on two roots
+  - [x] `Element::style(property)`, the declared value with an earlier
+        `!important` over a later plain one, so Leptos's trailing `;` is
+        not part of the value
+  - [x] the free `count(haystack, needle)` removed before 0.1.0: it read
+        as the same tool as `Dom::count`, and `str::matches(..).count()`
+        does the same for a stylesheet
 
 ## Notes / refs
 
@@ -48,12 +61,14 @@ and fails with the markup in front of me.
   app shell needs them.
 - The shape follows what bUnit, Testing Library, and Vitest share: a strict
   single-element query whose failure shows the markup, a scoped query, and
-  normalized text. `texts` and `attrs` follow Floki's `attribute/3`.
-- `count(&html, needle)` stays for substring counts outside HTML, such as a
-  stylesheet.
+  normalized text. `texts` and `attrs` return one list per selector, as
+  Floki's `attribute/3` does, but `attrs` keeps a slot for a match without
+  the attribute, where Floki drops it.
 - Next on this path: D3 (assertions with readable failures) is smaller now
-  that `find` panics with the markup; D7 (role queries) and a semantic
-  markup comparison (bUnit's `MarkupMatches`) are candidates when a test
-  needs them. D5 (re-render after a signal changes) needs a new handle that
+  that `find` panics with the markup, and pyle's ask for it (an
+  `assert_dom!` that supplies `"{dom}"` and diffs a large value) was
+  declined for 0.1.0, since `pretty_assertions::assert_eq` already diffs.
+  D7 (role queries) and a semantic markup comparison (bUnit's
+  `MarkupMatches`) are candidates when a test needs them. D5 (re-render after a signal changes) needs a new handle that
   keeps the reactive owner alive, since `render` and `dom` drop it on
   return.

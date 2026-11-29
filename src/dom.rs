@@ -4,6 +4,10 @@ use std::borrow::Cow;
 use std::fmt;
 use std::ops::Deref;
 
+use cssparser::{
+    AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
+    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, Token, parse_important,
+};
 use html5ever::tendril::TendrilSink;
 use html5ever::tree_builder::TreeBuilderOpts;
 use html5ever::{ParseOpts, QualName, driver, local_name, ns};
@@ -35,10 +39,10 @@ where
 ///
 /// Every query takes a CSS selector and sees the elements in document
 /// order, leaving out what is inside a `<template>`, as a browser's queries
-/// do. `:scope > *` selects the top-level elements, so
-/// `dom.find(":scope > *")` is the one element a component renders at its
-/// root (for a whole document, the top level is what its `<head>` and
-/// `<body>` held). A `Dom` prints as the HTML it was parsed from, `<!>` markers and
+/// do. `:scope > *` selects the top-level elements, and
+/// [`root`](Self::root) is the one element a component renders at its root
+/// (for a whole document, the top level is what its `<head>` and `<body>`
+/// held). A `Dom` prints as the HTML it was parsed from, `<!>` markers and
 /// all, so `"{dom}"` in an assertion's message shows what was rendered.
 pub struct Dom {
     html: String,
@@ -80,8 +84,32 @@ impl Dom {
         Self { html, tree }
     }
 
-    fn root(&self) -> Element<'_> {
+    fn top(&self) -> Element<'_> {
         Element(self.tree.root_element())
+    }
+
+    /// The one top-level element: a component's root.
+    ///
+    /// ```
+    /// use leptos::prelude::*;
+    ///
+    /// let dom = leptotes::dom(|| view! { <nav class="bar sticky"><a href="/">"Home"</a></nav> });
+    /// assert_eq!(dom.root().attr("class"), Some("bar sticky"), "{dom}");
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Unless exactly one element is at the top level, printing the HTML
+    /// as parsed. Text beside it is not counted.
+    #[must_use]
+    #[track_caller]
+    pub fn root(&self) -> Element<'_> {
+        one(
+            self.top(),
+            ":scope > *",
+            format_args!("root element"),
+            || self.top().0.inner_html(),
+        )
     }
 
     /// How many elements match `selector`.
@@ -92,7 +120,7 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn count(&self, selector: &str) -> usize {
-        self.root().count(selector)
+        self.top().count(selector)
     }
 
     /// The one element that matches `selector`.
@@ -105,7 +133,12 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn find(&self, selector: &str) -> Element<'_> {
-        one(self.root(), selector, || self.root().0.inner_html())
+        one(
+            self.top(),
+            selector,
+            format_args!("element matching `{selector}`"),
+            || self.top().0.inner_html(),
+        )
     }
 
     /// Every element that matches `selector`, none included.
@@ -116,7 +149,7 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn find_all(&self, selector: &str) -> Vec<Element<'_>> {
-        self.root().find_all(selector)
+        self.top().find_all(selector)
     }
 
     /// The [text](Element::text) of each element that matches `selector`.
@@ -127,19 +160,32 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn texts(&self, selector: &str) -> Vec<String> {
-        self.root().texts(selector)
+        self.top().texts(selector)
     }
 
     /// The value of attribute `name` on each element that matches
-    /// `selector`. A match without the attribute is left out.
+    /// `selector`, `None` for a match without it. To read only the matches
+    /// that have it, put it in the selector: `attrs("a[href]", "href")`.
     ///
     /// # Panics
     ///
     /// If `selector` is not a selector leptotes supports.
     #[must_use]
     #[track_caller]
-    pub fn attrs(&self, selector: &str, name: &str) -> Vec<&str> {
-        self.root().attrs(selector, name)
+    pub fn attrs(&self, selector: &str, name: &str) -> Vec<Option<&str>> {
+        self.top().attrs(selector, name)
+    }
+
+    /// The [text content](Element::text_content) of each element that
+    /// matches `selector`.
+    ///
+    /// # Panics
+    ///
+    /// If `selector` is not a selector leptotes supports.
+    #[must_use]
+    #[track_caller]
+    pub fn text_contents(&self, selector: &str) -> Vec<String> {
+        self.top().text_contents(selector)
     }
 }
 
@@ -206,6 +252,34 @@ impl<'a> Element<'a> {
         self.0.attr(name)
     }
 
+    /// The value of CSS property `property` as the element's `style`
+    /// attribute declares it, without `!important`, or `None` if it is not
+    /// declared there. A shorthand neither answers for its longhands nor
+    /// resets them (`padding` for `padding-left`).
+    ///
+    /// ```
+    /// use leptos::prelude::*;
+    ///
+    /// let dom = leptotes::dom(|| view! { <a style:padding-left="20px">"In one"</a> });
+    /// assert_eq!(dom.find("a").style("padding-left"), Some("20px"), "{dom}");
+    /// ```
+    #[must_use]
+    pub fn style(&self, property: &str) -> Option<&'a str> {
+        let mut parser = Parser::new(self.attr("style")?);
+        RuleBodyParser::new(&mut parser, &mut StyleAttribute)
+            .filter_map(Result::ok)
+            .filter(|declaration| {
+                if property.starts_with("--") {
+                    *declaration.name == *property
+                } else {
+                    declaration.name.eq_ignore_ascii_case(property)
+                }
+            })
+            // The last of the important ones, else the last.
+            .max_by_key(|declaration| declaration.important)
+            .map(|declaration| declaration.value)
+    }
+
     /// How many of the element's descendants match `selector`.
     ///
     /// # Panics
@@ -227,7 +301,12 @@ impl<'a> Element<'a> {
     #[must_use]
     #[track_caller]
     pub fn find(&self, selector: &str) -> Element<'a> {
-        one(*self, selector, || self.to_string())
+        one(
+            *self,
+            selector,
+            format_args!("element matching `{selector}`"),
+            || self.to_string(),
+        )
     }
 
     /// Every descendant that matches `selector`, none included.
@@ -257,17 +336,32 @@ impl<'a> Element<'a> {
     }
 
     /// The value of attribute `name` on each descendant that matches
-    /// `selector`. A match without the attribute is left out.
+    /// `selector`, `None` for a match without it.
     ///
     /// # Panics
     ///
     /// If `selector` is not a selector leptotes supports.
     #[must_use]
     #[track_caller]
-    pub fn attrs(&self, selector: &str, name: &str) -> Vec<&'a str> {
+    pub fn attrs(&self, selector: &str, name: &str) -> Vec<Option<&'a str>> {
         self.find_all(selector)
             .iter()
-            .filter_map(|element| element.attr(name))
+            .map(|element| element.attr(name))
+            .collect()
+    }
+
+    /// The [text content](Element::text_content) of each descendant that
+    /// matches `selector`.
+    ///
+    /// # Panics
+    ///
+    /// If `selector` is not a selector leptotes supports.
+    #[must_use]
+    #[track_caller]
+    pub fn text_contents(&self, selector: &str) -> Vec<String> {
+        self.find_all(selector)
+            .iter()
+            .map(Element::text_content)
             .collect()
     }
 }
@@ -366,6 +460,93 @@ fn is_svg_only(name: &str) -> bool {
     filter_primitive || SVG_ONLY.contains(&name)
 }
 
+/// One declaration of a `style` attribute, its value as written.
+struct Declaration<'i> {
+    name: CowRcStr<'i>,
+    value: &'i str,
+    important: bool,
+}
+
+/// Reads a `style` attribute's declarations, as cssparser tokenizes them.
+struct StyleAttribute;
+
+impl<'i> DeclarationParser<'i> for StyleAttribute {
+    type Declaration = Declaration<'i>;
+    type Error = ();
+
+    fn parse_value(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+        _: &ParserState,
+    ) -> Result<Declaration<'i>, ParseError<()>> {
+        input.skip_whitespace();
+        let start = input.position();
+        let mut end = start;
+        let mut important = false;
+        loop {
+            if input
+                .try_parse(|input| {
+                    parse_important(input)?;
+                    input.expect_exhausted()
+                })
+                .is_ok()
+            {
+                important = true;
+                break;
+            }
+            let Ok(token) = input.next() else { break };
+            if matches!(token, Token::Delim('!')) {
+                return Err(ParseError::custom(()));
+            }
+            if matches!(
+                token,
+                Token::Function(_)
+                    | Token::ParenthesisBlock
+                    | Token::SquareBracketBlock
+                    | Token::CurlyBracketBlock
+            ) {
+                // Consumed now, so that `end` falls after the block.
+                input.parse_nested_block(|block| {
+                    while block.next().is_ok() {}
+                    Ok::<_, ParseError<()>>(())
+                })?;
+            }
+            end = input.position();
+        }
+        if start == end && !name.starts_with("--") {
+            return Err(ParseError::custom(()));
+        }
+        Ok(Declaration {
+            name,
+            value: input.slice(start..end),
+            important,
+        })
+    }
+}
+
+impl<'i> AtRuleParser<'i> for StyleAttribute {
+    type Prelude = ();
+    type AtRule = Declaration<'i>;
+    type Error = ();
+}
+
+impl<'i> QualifiedRuleParser<'i> for StyleAttribute {
+    type Prelude = ();
+    type QualifiedRule = Declaration<'i>;
+    type Error = ();
+}
+
+impl<'i> RuleBodyItemParser<'i, Declaration<'i>, ()> for StyleAttribute {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        true
+    }
+}
+
 #[track_caller]
 fn parse_selector(selector: &str) -> Selector {
     match Selector::parse(selector) {
@@ -377,11 +558,16 @@ fn parse_selector(selector: &str) -> Selector {
 }
 
 #[track_caller]
-fn one<'a>(scope: Element<'a>, selector: &str, markup: impl FnOnce() -> String) -> Element<'a> {
+fn one<'a>(
+    scope: Element<'a>,
+    selector: &str,
+    what: fmt::Arguments<'_>,
+    markup: impl FnOnce() -> String,
+) -> Element<'a> {
     match scope.find_all(selector).as_slice() {
         [only] => *only,
         found => panic!(
-            "leptotes: expected exactly one element matching `{selector}`, found {}, in:\n{}",
+            "leptotes: expected exactly one {what}, found {}, in:\n{}",
             found.len(),
             markup()
         ),
@@ -504,8 +690,14 @@ mod tests {
     }
 
     #[test]
-    fn attrs_leaves_out_a_match_without_the_attribute() {
-        assert_eq!(list().attrs("li", "id"), ["a", "c"]);
+    fn attrs_keeps_a_none_in_place_of_a_match_without_the_attribute() {
+        assert_eq!(list().attrs("li", "id"), [Some("a"), None, Some("c")]);
+    }
+
+    #[test]
+    fn text_contents_is_the_text_content_of_each_match_in_document_order() {
+        let dom = Dom::parse("<pre> a </pre><pre>b\n  c</pre>");
+        assert_eq!(dom.text_contents("pre"), [" a ", "b\n  c"], "{dom}");
     }
 
     #[test]
@@ -629,9 +821,29 @@ mod tests {
     }
 
     #[test]
-    fn find_on_scope_children_is_the_one_root_element() {
+    fn root_is_the_one_top_level_element() {
         let dom = Dom::parse(r#"<div class="page"><p>a</p><p>b</p></div>"#);
-        assert_eq!(dom.find(":scope > *").attr("class"), Some("page"), "{dom}");
+        assert_eq!(dom.root().attr("class"), Some("page"), "{dom}");
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly one root element, found 2")]
+    fn root_panics_when_there_are_two_top_level_elements() {
+        let _ = Dom::parse("<div>a</div><div>b</div>").root();
+    }
+
+    // The case a count of zero lets through: `count(":scope > :not(.page)")`
+    // is 0 for an empty render too.
+    #[test]
+    #[should_panic(expected = "exactly one root element, found 0")]
+    fn root_panics_when_nothing_was_rendered() {
+        let _ = Dom::parse("").root();
+    }
+
+    #[test]
+    fn root_does_not_count_top_level_text() {
+        let dom = Dom::parse(r#"Label: <div class="page">a</div>"#);
+        assert_eq!(dom.root().attr("class"), Some("page"), "{dom}");
     }
 
     #[test]
@@ -660,26 +872,30 @@ mod tests {
     #[test]
     fn a_fragment_that_starts_with_an_svg_element_is_parsed_as_svg() {
         let dom = Dom::parse(r#"<g><image href="a.png"></image></g>"#);
-        assert_eq!(dom.attrs("g > image", "href"), ["a.png"], "{dom}");
+        assert_eq!(dom.attrs("g > image", "href"), [Some("a.png")], "{dom}");
     }
 
     // Parsed as HTML, `refX` becomes `refx`.
     #[test]
     fn an_svg_part_keeps_the_case_of_its_attributes() {
         let dom = Dom::parse(r#"<marker refX="5"></marker>"#);
-        assert_eq!(dom.attrs("marker", "refX"), ["5"], "{dom}");
+        assert_eq!(dom.attrs("marker", "refX"), [Some("5")], "{dom}");
     }
 
     #[test]
     fn a_filter_primitive_is_an_svg_element() {
         let dom = Dom::parse(r#"<feGaussianBlur stdDeviation="2"></feGaussianBlur>"#);
-        assert_eq!(dom.attrs("feGaussianBlur", "stdDeviation"), ["2"], "{dom}");
+        assert_eq!(
+            dom.attrs("feGaussianBlur", "stdDeviation"),
+            [Some("2")],
+            "{dom}"
+        );
     }
 
     #[test]
     fn the_first_element_decides_past_a_hydration_marker() {
         let dom = Dom::parse(r#"<!><marker refX="5"></marker>"#);
-        assert_eq!(dom.attrs("marker", "refX"), ["5"], "{dom}");
+        assert_eq!(dom.attrs("marker", "refX"), [Some("5")], "{dom}");
     }
 
     // Parsed as SVG, a custom element's HTML children are moved out of it.
@@ -826,6 +1042,133 @@ mod tests {
     #[test]
     fn an_element_s_attrs_sees_only_its_descendants() {
         let dom = nested();
-        assert_eq!(dom.find("div").attrs("p", "id"), ["in"]);
+        assert_eq!(dom.find("div").attrs("p", "id"), [Some("in")]);
+    }
+
+    #[test]
+    fn an_element_s_text_contents_sees_only_its_descendants() {
+        let dom = nested();
+        assert_eq!(dom.find("div").text_contents("p"), ["inside"]);
+    }
+
+    fn styled(style: &str) -> Dom {
+        Dom::parse(&format!("<p style='{style}'>a</p>"))
+    }
+
+    #[test]
+    fn style_is_the_value_of_the_named_declaration() {
+        let dom = styled("color: red; padding-left: 8px;");
+        assert_eq!(dom.find("p").style("padding-left"), Some("8px"), "{dom}");
+    }
+
+    #[test]
+    fn style_reads_what_leptos_writes_for_a_style_directive() {
+        let dom = dom(|| view! { <p style:padding-left="8px">"a"</p> });
+        assert_eq!(dom.find("p").style("padding-left"), Some("8px"), "{dom}");
+    }
+
+    #[test]
+    fn style_is_none_for_a_property_not_declared() {
+        let dom = styled("color: red");
+        assert_eq!(dom.find("p").style("margin"), None, "{dom}");
+    }
+
+    #[test]
+    fn style_is_none_without_a_style_attribute() {
+        assert_eq!(list().find("li.x").style("color"), None);
+    }
+
+    #[test]
+    fn style_reads_the_last_declaration_of_a_property() {
+        let dom = styled("color: red; color: blue");
+        assert_eq!(dom.find("p").style("color"), Some("blue"), "{dom}");
+    }
+
+    #[test]
+    fn style_matches_a_property_name_in_any_case() {
+        let dom = styled("PADDING-LEFT: 8px");
+        assert_eq!(dom.find("p").style("padding-left"), Some("8px"), "{dom}");
+    }
+
+    #[test]
+    fn style_matches_a_custom_property_s_name_in_its_own_case_only() {
+        let dom = styled("--Gap: 1px");
+        let p = dom.find("p");
+        assert_eq!(
+            (p.style("--gap"), p.style("--Gap")),
+            (None, Some("1px")),
+            "{dom}"
+        );
+    }
+
+    #[test]
+    fn style_does_not_split_at_a_semicolon_in_a_quoted_string() {
+        let dom = styled(r#"content: "a;b"; color: red"#);
+        assert_eq!(dom.find("p").style("content"), Some(r#""a;b""#), "{dom}");
+    }
+
+    #[test]
+    fn style_does_not_split_at_a_semicolon_in_a_function() {
+        let dom = styled("--x: f(a;b); color: red");
+        assert_eq!(dom.find("p").style("--x"), Some("f(a;b)"), "{dom}");
+    }
+
+    // What Leptos writes for `style:display=""`, which a browser drops.
+    #[test]
+    fn style_skips_a_declaration_with_no_value() {
+        let dom = styled("display: block;display:;");
+        assert_eq!(dom.find("p").style("display"), Some("block"), "{dom}");
+    }
+
+    #[test]
+    fn style_reads_a_custom_property_with_no_value() {
+        let dom = styled("--x:;");
+        assert_eq!(dom.find("p").style("--x"), Some(""), "{dom}");
+    }
+
+    #[test]
+    fn style_skips_a_declaration_with_a_bang_before_its_end() {
+        let dom = styled("color: red; color: blue !important x");
+        assert_eq!(dom.find("p").style("color"), Some("red"), "{dom}");
+    }
+
+    // A browser reads a style attribute as a block that may nest rules.
+    #[test]
+    fn style_reads_a_declaration_after_a_nested_rule() {
+        let dom = styled("{color: blue} margin: 0; color: red");
+        assert_eq!(dom.find("p").style("margin"), Some("0"), "{dom}");
+    }
+
+    #[test]
+    fn style_does_not_reset_a_longhand_for_a_later_shorthand() {
+        let dom = styled("padding-left: 1px; padding: 0");
+        assert_eq!(dom.find("p").style("padding-left"), Some("1px"), "{dom}");
+    }
+
+    // As the DOM's `style.getPropertyValue` reads it.
+    #[test]
+    fn style_leaves_out_an_important_flag() {
+        let dom = styled("color: red ! IMPORTANT");
+        assert_eq!(dom.find("p").style("color"), Some("red"), "{dom}");
+    }
+
+    // A later plain declaration does not replace an important one, in a
+    // browser's style block.
+    #[test]
+    fn style_reads_an_important_declaration_over_a_later_one() {
+        let dom = styled("color: red !important; color: blue");
+        assert_eq!(dom.find("p").style("color"), Some("red"), "{dom}");
+    }
+
+    #[test]
+    fn style_reads_the_last_of_two_important_declarations() {
+        let dom = styled("color: red !important; color: blue !important");
+        assert_eq!(dom.find("p").style("color"), Some("blue"), "{dom}");
+    }
+
+    #[test]
+    fn style_skips_a_comment() {
+        let dom = styled("/* a; b */ color: /* c */ red /* d */");
+        assert_eq!(dom.find("p").style("color"), Some("red"), "{dom}");
     }
 }

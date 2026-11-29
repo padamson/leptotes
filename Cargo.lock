@@ -910,6 +910,7 @@ dependencies = [
 name = "leptotes"
 version = "0.1.0"
 dependencies = [
+ "cssparser",
  "html5ever",
  "leptos",
  "scraper",

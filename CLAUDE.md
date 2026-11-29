@@ -3,7 +3,7 @@
 A library for testing Leptos components natively: `render` builds a view
 to its SSR HTML string inside a fresh reactive owner, and a plain `#[test]`
 asserts on that string. No browser, no `wasm-bindgen-test`. What it covers,
-what it leaves to playwright-rust end-to-end tests, and the backlog are in
+what it leaves to playwright-rs end-to-end tests, and the backlog are in
 `docs/PLAN.md` and `docs/stories/`. New helpers land only when a consumer's
 component test needs one.
 
