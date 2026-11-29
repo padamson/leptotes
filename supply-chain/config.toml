@@ -41,6 +41,11 @@ criteria = "safe-to-deploy"
 version = "0.11.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.cc]]
+version = "1.12.0"
+criteria = "safe-to-run"
+notes = "Dev-only: minicov's build dependency, under wasm-bindgen-test (the browser lane)."
+
 [[exemptions.codee]]
 version = "0.3.5"
 criteria = "safe-to-deploy"
@@ -124,6 +129,11 @@ criteria = "safe-to-deploy"
 [[exemptions.event-listener]]
 version = "5.4.2"
 criteria = "safe-to-deploy"
+
+[[exemptions.find-msvc-tools]]
+version = "0.1.16"
+criteria = "safe-to-run"
+notes = "Dev-only: cc's dependency, under wasm-bindgen-test (the browser lane)."
 
 [[exemptions.generic-array]]
 version = "0.14.7"

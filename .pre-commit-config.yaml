@@ -48,6 +48,18 @@ repos:
         types: [rust]
         pass_filenames: false
 
+      # The browser lane compiles only for wasm32, so the clippy above
+      # never sees it. The target is added on a clone that lacks it. This
+      # hook and `browser-tests` fire only for the files a wasm32 build
+      # compiles: add a module that both lanes share to their `files:`.
+      - id: cargo-clippy-wasm32
+        name: cargo clippy (wasm32)
+        description: Run clippy on the browser lane
+        entry: bash -c 'rustup target list --installed | grep -qx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown; exec cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings'
+        language: system
+        pass_filenames: false
+        files: ^(src/(browser|common|lib)\.rs|tests/browser\.rs|Cargo\.(toml|lock)|scripts/browser-tests\.sh)$
+
       - id: cargo-check
         name: cargo check
         description: Check Rust code compiles
@@ -76,6 +88,17 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+
+      # The browser lane in headless Chrome and Firefox, as the `Browser
+      # tests` CI jobs run it. Needs both browsers installed; the script
+      # fetches the drivers and the wasm-bindgen runner on its first run.
+      - id: browser-tests
+        name: browser tests
+        description: Run tests/browser.rs in headless Chrome and Firefox
+        entry: ./scripts/browser-tests.sh
+        language: system
+        pass_filenames: false
+        files: ^(src/(browser|common|lib)\.rs|tests/browser\.rs|Cargo\.(toml|lock)|scripts/browser-tests\.sh)$
 
       # cargo deny checks licenses, bans and sources. Advisories go
       # through cargo-lockpatrol, the hook at the end of this file, the

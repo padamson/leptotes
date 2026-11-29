@@ -27,6 +27,12 @@ user-id = 3618 # David Tolnay (dtolnay)
 start = "2019-07-23"
 end = "2027-11-15"
 
+[[trusted.autocfg]]
+criteria = "safe-to-deploy"
+user-id = 539 # Josh Stone (cuviper)
+start = "2019-05-22"
+end = "2027-11-29"
+
 [[trusted.bitflags]]
 criteria = "safe-to-deploy"
 user-id = 3204 # Ashley Mannix (KodrAus)
@@ -255,6 +261,12 @@ user-id = 55123 # rust-lang-owner
 start = "2024-08-15"
 end = "2027-11-15"
 
+[[trusted.libm]]
+criteria = "safe-to-deploy"
+user-id = 55123 # rust-lang-owner
+start = "2024-10-26"
+end = "2027-11-29"
+
 [[trusted.litemap]]
 criteria = "safe-to-deploy"
 user-id = 1139 # Manish Goregaokar (Manishearth)
@@ -278,6 +290,12 @@ criteria = "safe-to-deploy"
 user-id = 189 # Andrew Gallant (BurntSushi)
 start = "2019-07-07"
 end = "2027-11-15"
+
+[[trusted.minicov]]
+criteria = "safe-to-deploy"
+user-id = 2915 # Amanieu d'Antras (Amanieu)
+start = "2020-04-20"
+end = "2027-11-29"
 
 [[trusted.new_debug_unreachable]]
 criteria = "safe-to-deploy"
@@ -542,6 +560,24 @@ criteria = "safe-to-deploy"
 user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
+
+[[trusted.wasm-bindgen-test]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-11-29"
+
+[[trusted.wasm-bindgen-test-macro]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-11-29"
+
+[[trusted.wasm-bindgen-test-shared]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-11-29"
 
 [[trusted.web-sys]]
 criteria = "safe-to-deploy"

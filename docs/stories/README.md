@@ -27,8 +27,9 @@ As a <persona>, I want <capability>, so that <value>.
 ```
 
 Persona: a Rust/Leptos developer doing component-driven TDD who wants a fast
-native inner loop (render → assert in milliseconds), with playwright reserved for
-real browser interaction.
+native inner loop (render → assert in milliseconds), a browser lane for the
+interactions one component handles, and playwright reserved for layout and
+journeys across pages.
 
 ## Index
 
@@ -42,6 +43,12 @@ roadmap** in [`../PLAN.md`](../PLAN.md). All items are pulled on demand.
 | D1 | Render a component and assert on its markup natively | [D1](D1-render-and-assert.md) |
 | D4 | Query the SSR output by CSS selector (`Dom`: count/find/find_all/texts/text_contents/attrs, `root`, `Element::style`) | [D4](D4-query-by-selector.md) |
 
+**In progress**
+
+| # | Story | Doc |
+|---|---|---|
+| D8 | Mount a component in a browser and act on it (`leptotes::browser`, wasm32) | [D8](D8-interact-in-a-browser.md) |
+
 **Backlog** (native — leptotes's lane; pull when a test needs it)
 
 | # | Story | Tier |
@@ -53,6 +60,6 @@ roadmap** in [`../PLAN.md`](../PLAN.md). All items are pulled on demand.
 
 **Out of scope** (browser layer — `slp-e2e` / `theoria-e2e`, not leptotes)
 
-Visibility/layout (`toBeVisible`/`toHaveStyle`), user-event interaction,
-`findBy` async retries, and post-(DOM)-event reactivity — these need a real
-browser, which is the playwright-rs e2e's job.
+Visibility/layout (`toBeVisible`/`toHaveStyle`), `findBy` async retries, and
+journeys across pages — these need a whole app in a real browser, which is
+the playwright-rs e2e's job. An interaction one component handles is D8's.

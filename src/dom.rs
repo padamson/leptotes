@@ -1,4 +1,5 @@
-//! Rendered HTML, parsed so a test can query it by CSS selector.
+//! The native lane: a view rendered to its HTML string, and parsed so a test
+//! can query it by CSS selector.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -11,11 +12,31 @@ use cssparser::{
 use html5ever::tendril::TendrilSink;
 use html5ever::tree_builder::TreeBuilderOpts;
 use html5ever::{ParseOpts, QualName, driver, local_name, ns};
+use leptos::prelude::Owner;
 use leptos::tachys::view::RenderHtml;
 use scraper::{ElementRef, Html, HtmlTreeSink, Selector};
 
-/// Render a view as [`render`](crate::render) does and parse the HTML for
-/// querying.
+use crate::common::{collapse_whitespace, not_exactly_one};
+
+/// Render a Leptos view to its server-side HTML string.
+///
+/// Takes a closure so the view (and any signals it creates) is constructed
+/// inside the temporary [`Owner`], matching how Leptos renders in production.
+///
+/// The string is Leptos's SSR output as is, hydration markers included: reactive
+/// text next to static text comes out as `<button>Clicked <!>3<!> times</button>`.
+/// An exact comparison holds only where no marker appears.
+#[must_use]
+pub fn render<F, V>(view_fn: F) -> String
+where
+    F: FnOnce() -> V,
+    V: RenderHtml,
+{
+    let owner = Owner::new();
+    owner.with(|| view_fn().to_html())
+}
+
+/// Render a view as [`render`] does and parse the HTML for querying.
 ///
 /// ```
 /// use leptos::prelude::*;
@@ -32,7 +53,7 @@ where
     F: FnOnce() -> V,
     V: RenderHtml,
 {
-    Dom::from_html(crate::render(view_fn))
+    Dom::from_html(render(view_fn))
 }
 
 /// Rendered HTML, parsed so a test can query it by CSS selector.
@@ -214,10 +235,7 @@ impl<'a> Element<'a> {
     /// non-breaking space is not HTML whitespace, so it stays.
     #[must_use]
     pub fn text(&self) -> String {
-        self.text_content()
-            .split_ascii_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        collapse_whitespace(&self.text_content())
     }
 
     /// The element's text as the DOM's `textContent` reads it: the text of
@@ -566,11 +584,7 @@ fn one<'a>(
 ) -> Element<'a> {
     match scope.find_all(selector).as_slice() {
         [only] => *only,
-        found => panic!(
-            "leptotes: expected exactly one {what}, found {}, in:\n{}",
-            found.len(),
-            markup()
-        ),
+        found => not_exactly_one(what, found.len(), &markup()),
     }
 }
 
@@ -578,7 +592,41 @@ fn one<'a>(
 mod tests {
     use leptos::prelude::*;
 
-    use super::{Dom, Element, dom};
+    use super::{Dom, Element, dom, render};
+
+    #[test]
+    fn renders_static_markup_to_html() {
+        assert_eq!(render(|| view! { <p>"hello"</p> }), "<p>hello</p>");
+    }
+
+    #[test]
+    fn renders_the_current_value_of_a_signal() {
+        let html = render(|| {
+            let n = RwSignal::new(3);
+            view! { <span>{move || n.get()}</span> }
+        });
+        assert_eq!(html, "<span>3</span>");
+    }
+
+    #[test]
+    fn reactive_text_beside_static_text_keeps_its_hydration_markers() {
+        let html = render(|| {
+            let n = RwSignal::new(3);
+            view! { <button>"Clicked " {move || n.get()} " times"</button> }
+        });
+        assert_eq!(html, "<button>Clicked <!>3<!> times</button>");
+    }
+
+    #[test]
+    fn the_view_sees_context_provided_inside_render() {
+        // Without the owner, `provide_context` has nowhere to store the
+        // value and `use_context` falls back to -1.
+        let html = render(|| {
+            provide_context(42_i32);
+            view! { <span>{use_context::<i32>().unwrap_or(-1)}</span> }
+        });
+        assert_eq!(html, "<span>42</span>");
+    }
 
     fn list() -> Dom {
         Dom::parse(r#"<ul><li id="a">one</li><li class="x">two</li><li id="c">three</li></ul>"#)

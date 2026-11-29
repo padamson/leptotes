@@ -36,6 +36,12 @@ examine_globs = ["src/**/*.rs"]
 # schema and its tests upstream, so mutating it only produces
 # surviving-mutant noise; a fake's behavior is whatever the test wants.
 # exclude_globs = ["src/generated/**/*.rs", "src/fakes.rs"]
+#
+# src/browser.rs is compiled for wasm32 only, and cargo-mutants builds and
+# tests natively, so every mutant there would be unviable or missed with no
+# test able to see it. tests/browser.rs covers it in the browser lane. Logic
+# that both lanes share lives in a module compiled natively, and is mutated.
+exclude_globs = ["src/browser.rs"]
 
 # Every exclude carries its equivalence argument next to it.
 # exclude_re = [

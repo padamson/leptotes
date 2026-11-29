@@ -1,12 +1,13 @@
 # leptotes
 
-Native component tests for [Leptos](https://leptos.dev): render a
-component to its HTML in a plain `#[test]` and assert on the result, with
-no browser and no `wasm-bindgen-test` runner.
+Component tests for [Leptos](https://leptos.dev): render a component to
+its HTML in a plain `#[test]` and assert on the result, natively and with
+no browser; or, where a test needs a live DOM, mount the component in a
+headless browser and act on it.
 
-**Status:** early. The API is `render` and `dom` with its queries, and it
-grows only when a component test needs something more. It is not on
-crates.io yet.
+**Status:** early. The native API is `render` and `dom` with its queries,
+and the browser lane has just started (below). Both grow only when a
+component test needs something more. It is not on crates.io yet.
 
 ## What it does
 
@@ -18,9 +19,10 @@ so signals and context created in the view work as they do there.
 elements by CSS selector and read their text and attributes. The test
 runner is whatever you already use (`cargo test` or `cargo nextest run`).
 
-It sees the initial render only. Clicks, layout, visibility, and anything
-that happens after hydration need a real browser, so they belong in a
-browser test (for example with
+`render` and `dom` see the initial render only. A click, and what the
+component does after it, is the browser lane's job (below). Layout,
+visibility, and journeys across pages need a whole app in a real browser,
+so they belong in an end-to-end test (for example with
 [`playwright-rs`](https://docs.rs/playwright-rs)).
 [`docs/PLAN.md`](docs/PLAN.md) draws that line in more detail and lists
 what may come next.
@@ -140,6 +142,39 @@ Selectors are the ones scraper implements. It has no state pseudo-classes
 with one panics; select on the attribute instead (`[checked]`,
 `[disabled]`).
 
+### The browser lane (early)
+
+A wasm32 build of leptotes has `leptotes::browser`, which mounts a
+component in a real page under
+[`wasm-bindgen-test`](https://crates.io/crates/wasm-bindgen-test) and acts
+on it. `mount` gives a `Page`, `find` gives the one `Element` that matches
+a selector, and an `Element` has `text()` and `click()`, which waits for
+Leptos to react. A `Page` prints as its live markup, so `"{page}"` shows
+what the page shows.
+
+```rust
+#![cfg(target_arch = "wasm32")]
+use leptos::prelude::*;
+use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+wasm_bindgen_test_configure!(run_in_browser);
+
+#[wasm_bindgen_test]
+async fn a_click_updates_the_count() {
+    let page = leptotes::browser::mount(|| {
+        let count = RwSignal::new(0);
+        view! { <button on:click=move |_| count.update(|n| *n += 1)>{count}</button> }
+    });
+    page.find("button").click().await;
+    assert_eq!(page.find("button").text(), "1", "{page}");
+}
+```
+
+leptotes runs its own browser tests in headless Chrome and Firefox, on
+every commit and in CI. The rest of the native queries and more actions
+(typing, choosing an option, checking a box) come next, and with them the
+setup a crate needs to run the lane itself.
+
 ## Development
 
 See [CLAUDE.md](CLAUDE.md) for development commands.
@@ -154,7 +189,11 @@ See [CLAUDE.md](CLAUDE.md) for development commands.
 ```bash
 cargo build
 cargo nextest run
+scripts/browser-tests.sh   # the browser lane, in headless Chrome and Firefox
 ```
+
+The browser lane needs Chrome and Firefox installed. The script fetches
+the drivers and the wasm-bindgen test runner itself, into `target/tools/`.
 
 ## License
 

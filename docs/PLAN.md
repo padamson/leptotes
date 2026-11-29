@@ -1,9 +1,10 @@
 # leptotes — plan
 
 Testing-Library-style component testing for Leptos: render a component to HTML
-under a reactive owner and assert on it, **natively** (no browser, no
-`wasm-bindgen-test`). The fast inner-loop complement to the playwright-rs e2e
-gate.
+under a reactive owner and assert on it, **natively** (no browser); and, where a
+test needs a live DOM, mount the component in a headless browser under
+`wasm-bindgen-test` and act on it. The fast inner-loop complement to the
+playwright-rs e2e gate.
 
 ## Demand-driven (the governing rule)
 
@@ -16,9 +17,14 @@ holding pen.
 - **Renders via Leptos `ssr`** (`Owner` + `RenderHtml::to_html()`). Native, fast.
 - **Not a test runner** — `cargo nextest` / `cargo test` is the runner (the
   Vitest/Jest analog). leptotes is the Testing-Library analog: render + assert.
-- **Complements, doesn't replace, playwright.** leptotes sees the initial/SSR
-  render (and signal-driven reactivity); real DOM *events* (clicks) need a
-  browser → that's the e2e's job. There is no jsdom for Rust/wasm.
+- **Two lanes in one crate, picked by the target.** A native build has `render`
+  and `dom` (Leptos `ssr`); a wasm32 build has `browser` (Leptos `csr`), which
+  mounts one component with `leptos::mount::mount_to` and acts on it (`click`,
+  `type_text`, …). There is no jsdom for Rust/wasm, so the browser lane runs
+  in headless Chrome. One crate rather than a sibling `leptotes-browser`, so
+  consumers keep one version and one dependency line. Decided 2026-11-29.
+- **Complements, doesn't replace, playwright.** Layout, visibility, and
+  journeys across pages stay with playwright-rs.
 - **Framework-only:** no dependency on any consumer.
 - **One Leptos minor per leptotes minor.** `RenderHtml` is in `render`'s
   signature, so Leptos is a public dependency. A range across two minors
@@ -42,20 +48,22 @@ for a **solo dev unit-testing a few Leptos components**. From a 2026 deep-resear
 pass over Testing Library + jest-dom docs; priorities/feasibility are engineering
 judgment for the Rust/Leptos/WASM context.
 
-**The load-bearing boundary.** leptotes tests the **SSR HTML string** (parse +
-query); it has no live DOM, no layout/CSS computation, and no event loop. So
-JS-testing capabilities split cleanly:
+**The load-bearing boundary.** leptotes's native lane tests the **SSR HTML
+string** (parse + query); it has no live DOM, no layout/CSS computation, and no
+event loop. Its browser lane has a live DOM and events, on one mounted
+component. So JS-testing capabilities split three ways:
 
 - **Native (leptotes's lane — parse the SSR HTML and assert):** element queries by
   CSS selector and by **ARIA role** (implicit roles like `button`/`link`/`heading`
   are computable from the parsed tree); `get`/`query` semantics (throw-on-miss vs
   return-`Option`); and the *static* jest-dom matchers — `in_document`/exists,
   `has_attribute`, `has_class`, `has_text`, `contains_element`, element counts.
+- **Browser lane (leptotes's `browser`, wasm32 only):** **user-event**
+  interaction on one mounted component and the reactivity that follows it,
+  queried with the native lane's names. (Backlog **D8**.)
 - **Browser-only (NOT leptotes — belongs in the playwright-rs e2e):** `toBeVisible`
-  / `toHaveStyle` (need layout + computed CSS); **user-event/fireEvent**
-  interaction; `findBy` async retries (presume a *changing* DOM); and any
-  post-hydration reactivity (DOM updates after events). There is no jsdom for
-  Rust/wasm, so this genuinely requires a real browser.
+  / `toHaveStyle` (need layout + computed CSS); `findBy` async retries
+  (presume a DOM that changes on its own); and journeys across pages.
 - **Runner layer:** `cargo nextest` already is the runner (the Vitest/Jest
   analog); leptotes does not and should not provide one.
 
@@ -78,8 +86,9 @@ JS-testing capabilities split cleanly:
 - **Snapshot testing** — golden HTML files with an update flag. (Backlog **D6**.)
 
 ### Explicitly out of scope (the e2e layer's job)
-Visibility/layout assertions, user-event interaction, `findBy` async, and
-post-hydration reactivity — covered by `slp-e2e` / `theoria-e2e` (playwright-rs),
-not leptotes. leptotes stays the fast *render-and-assert-structure* layer.
+Visibility/layout assertions, `findBy` async, and journeys across pages —
+covered by `slp-e2e` / `theoria-e2e` (playwright-rs), not leptotes. leptotes
+stays the fast layer: render and assert structure natively, or mount one
+component in a browser and act on it.
 
 Sources: testing-library.com/docs (queries/about, byrole), github.com/testing-library/jest-dom.

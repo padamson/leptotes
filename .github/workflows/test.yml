@@ -74,6 +74,7 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
+          targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
       - name: Cache Cargo
@@ -86,6 +87,11 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
+
+      # The browser lane compiles only for wasm32, so the clippy above
+      # never sees it.
+      - name: Run clippy for wasm32
+        run: cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
 
       # nextest does not run doctests, so this is its own step. The
       # crate keeps at least one doctest (the seed's `classify` has one),
@@ -136,3 +142,32 @@ jobs:
       # pass is reported FLAKY instead of hiding, and a longer slow-timeout.
       - name: Run tests
         run: cargo nextest run --workspace --profile ci
+
+  browser:
+    name: Browser tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The image ships Chrome with a matching chromedriver ($CHROMEWEBDRIVER),
+    # and Firefox. scripts/browser-tests.sh fetches the rest: the
+    # wasm-bindgen runner Cargo.lock records, so a Dependabot bump moves it
+    # too, and the geckodriver it pins. Safari needs a macOS runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: browser
+
+      - name: Run browser tests
+        run: scripts/browser-tests.sh --browser ${{ matrix.browser }}

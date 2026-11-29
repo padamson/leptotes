@@ -74,6 +74,8 @@ required_checks() {
     "Test on ubuntu-latest" \
     "Test on macos-latest" \
     "Test on windows-latest" \
+    "Browser tests (chrome)" \
+    "Browser tests (firefox)" \
     "supply-chain / License & Dependency Check" \
     "supply-chain / Supply Chain Review" \
     "mutation / Mutation Testing (diff)"
