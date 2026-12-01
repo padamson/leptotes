@@ -16,7 +16,7 @@ use leptos::prelude::Owner;
 use leptos::tachys::view::RenderHtml;
 use scraper::{ElementRef, Html, HtmlTreeSink, Selector};
 
-use crate::common::{collapse_whitespace, not_exactly_one};
+use crate::common::{TOP_LEVEL, collapse_whitespace, the_match, the_root};
 
 /// Render a Leptos view to its server-side HTML string.
 ///
@@ -125,12 +125,7 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn root(&self) -> Element<'_> {
-        one(
-            self.top(),
-            ":scope > *",
-            format_args!("root element"),
-            || self.top().0.inner_html(),
-        )
+        the_root(self.top().find_all(TOP_LEVEL), || self.top().0.inner_html())
     }
 
     /// How many elements match `selector`.
@@ -154,12 +149,9 @@ impl Dom {
     #[must_use]
     #[track_caller]
     pub fn find(&self, selector: &str) -> Element<'_> {
-        one(
-            self.top(),
-            selector,
-            format_args!("element matching `{selector}`"),
-            || self.top().0.inner_html(),
-        )
+        the_match(self.top().find_all(selector), selector, || {
+            self.top().0.inner_html()
+        })
     }
 
     /// Every element that matches `selector`, none included.
@@ -319,12 +311,7 @@ impl<'a> Element<'a> {
     #[must_use]
     #[track_caller]
     pub fn find(&self, selector: &str) -> Element<'a> {
-        one(
-            *self,
-            selector,
-            format_args!("element matching `{selector}`"),
-            || self.to_string(),
-        )
+        the_match(self.find_all(selector), selector, || self.to_string())
     }
 
     /// Every descendant that matches `selector`, none included.
@@ -572,19 +559,6 @@ fn parse_selector(selector: &str) -> Selector {
         Err(error) => {
             panic!("leptotes: `{selector}` is not a selector leptotes supports: {error:?}")
         }
-    }
-}
-
-#[track_caller]
-fn one<'a>(
-    scope: Element<'a>,
-    selector: &str,
-    what: fmt::Arguments<'_>,
-    markup: impl FnOnce() -> String,
-) -> Element<'a> {
-    match scope.find_all(selector).as_slice() {
-        [only] => *only,
-        found => not_exactly_one(what, found.len(), &markup()),
     }
 }
 

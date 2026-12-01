@@ -147,10 +147,30 @@ with one panics; select on the attribute instead (`[checked]`,
 A wasm32 build of leptotes has `leptotes::browser`, which mounts a
 component in a real page under
 [`wasm-bindgen-test`](https://crates.io/crates/wasm-bindgen-test) and acts
-on it. `mount` gives a `Page`, `find` gives the one `Element` that matches
-a selector, and an `Element` has `text()` and `click()`, which waits for
-Leptos to react. A `Page` prints as its live markup, so `"{page}"` shows
-what the page shows.
+on it. `mount` gives a `Page`, and a `Page` and an `Element` have the
+native lane's queries (`find`, `find_all`, `count`, `texts`, `attrs`,
+`text_contents`, and `root` on a `Page`), with the browser's own
+`querySelectorAll` answering the selector. An `Element` adds `value()`, an
+input's current value, and `click()`, which waits for Leptos to react. A
+`Page` prints as its live markup, so `"{page}"` shows what the page shows.
+
+An `Element` here is a handle on a live node. It reads what the node holds
+when asked, and it is `Clone` where the native one is `Copy`. Once the
+node is no longer in the page (a re-render replaced it, or its `Page` was
+dropped), a read or a click on the handle panics, printing the element.
+Call `find` again for a handle on the node the page shows now.
+
+Two answers differ from the native lane's. `attr`, `attrs`, and `style`
+return owned `String`s, since the DOM holds the values. And
+`style` asks the browser's style object, where Leptos's `style:` directive
+writes, while the native `style` parses the attribute. So in the browser a
+longhand answers from a shorthand (`padding: 1px 2px` gives `padding-left`
+as `2px`, where the native lane gives `None`), and a value comes back as
+the browser serializes it (`#ff0000` as `rgb(255, 0, 0)`).
+
+The browser matches a selector against the whole document, so one that
+names something above the component (`html`, `body`, `:root`) can answer
+differently in the two lanes.
 
 ```rust
 #![cfg(target_arch = "wasm32")]
@@ -171,9 +191,9 @@ async fn a_click_updates_the_count() {
 ```
 
 leptotes runs its own browser tests in headless Chrome and Firefox, on
-every commit and in CI. The rest of the native queries and more actions
-(typing, choosing an option, checking a box) come next, and with them the
-setup a crate needs to run the lane itself.
+every commit and in CI. More actions (typing, choosing an option,
+checking a box) come next, and with them the setup a crate needs to run
+the lane itself.
 
 ## Development
 
