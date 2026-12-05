@@ -103,6 +103,13 @@ jobs:
         if: hashFiles('**/src/lib.rs') != ''
         run: cargo test --doc --workspace
 
+      # `browser` exists only on wasm32, so the step above never compiles
+      # its examples. They are `no_run`, so nothing starts a browser, and
+      # the filter leaves out the native lane's examples, which do not
+      # build for wasm32.
+      - name: Compile the browser lane's doc examples
+        run: cargo test --doc --target wasm32-unknown-unknown -- browser
+
       - name: Generate documentation
         run: cargo doc --no-deps --workspace
 

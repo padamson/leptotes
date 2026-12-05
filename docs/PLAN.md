@@ -60,7 +60,7 @@ component. So JS-testing capabilities split three ways:
   `has_attribute`, `has_class`, `has_text`, `contains_element`, element counts.
 - **Browser lane (leptotes's `browser`, wasm32 only):** **user-event**
   interaction on one mounted component and the reactivity that follows it,
-  queried with the native lane's names. (Backlog **D8**.)
+  queried with the native lane's names. (Backlog **D8**, done.)
 - **Browser-only (NOT leptotes — belongs in the playwright-rs e2e):** `toBeVisible`
   / `toHaveStyle` (need layout + computed CSS); `findBy` async retries
   (presume a DOM that changes on its own); and journeys across pages.

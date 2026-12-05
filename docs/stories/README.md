@@ -42,11 +42,6 @@ roadmap** in [`../PLAN.md`](../PLAN.md). All items are pulled on demand.
 |---|---|---|
 | D1 | Render a component and assert on its markup natively | [D1](D1-render-and-assert.md) |
 | D4 | Query the SSR output by CSS selector (`Dom`: count/find/find_all/texts/text_contents/attrs, `root`, `Element::style`) | [D4](D4-query-by-selector.md) |
-
-**In progress**
-
-| # | Story | Doc |
-|---|---|---|
 | D8 | Mount a component in a browser and act on it (`leptotes::browser`, wasm32) | [D8](D8-interact-in-a-browser.md) |
 
 **Backlog** (native — leptotes's lane; pull when a test needs it)

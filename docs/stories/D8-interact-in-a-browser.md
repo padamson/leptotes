@@ -43,7 +43,11 @@ runs in seconds and needs no app around it.
         for the tests after it, since an `id`, a `<label for>`, and a radio
         group's `name` are document-wide
 - **D8.3 — docs and hand-off**
-  - [ ] the README, the crate doc, and the skill describe both lanes
+  - [x] the README, the crate doc, and the skill describe both lanes
+  - [x] the README and the skill list what a consumer's crate needs to
+        run the lane, checked against a scratch crate
+  - [x] the `browser` module's doc example is compiled for wasm32 in the
+        hook and in CI
 
 ## Notes / refs
 

@@ -5,8 +5,9 @@ its HTML in a plain `#[test]` and assert on the result, natively and with
 no browser; or, where a test needs a live DOM, mount the component in a
 headless browser and act on it.
 
-**Status:** early. The native API is `render` and `dom` with its queries,
-and the browser lane has just started (below). Both grow only when a
+**Status:** early. There are two lanes, and the target picks one. A
+native build has `render` and `dom` with its queries. A wasm32 build has
+`browser`, with the same queries and six actions. Both grow only when a
 component test needs something more. It is not on crates.io yet.
 
 ## What it does
@@ -36,7 +37,11 @@ Until the first release, take it from git as a dev-dependency:
 leptotes = { git = "https://github.com/padamson/leptotes" }
 ```
 
-The component crate needs Leptos's `ssr` feature in its test build.
+leptotes turns on Leptos's `ssr` feature in a native test build and
+`csr` in a wasm32 one, so the component crate need not. A crate that
+gates its own code on a feature of either name passes it to the test run.
+The browser lane needs a little more, listed under "Running the browser
+lane in your crate" below.
 
 leptotes works with Leptos 0.8. Its functions take Leptos's own types, so
 the crate under test and leptotes must use the same Leptos minor version;
@@ -142,7 +147,7 @@ Selectors are the ones scraper implements. It has no state pseudo-classes
 with one panics; select on the attribute instead (`[checked]`,
 `[disabled]`).
 
-### The browser lane (early)
+### The browser lane
 
 A wasm32 build of leptotes has `leptotes::browser`, which mounts a
 component in a real page under
@@ -172,9 +177,18 @@ An action panics, printing the element, where a user could not act: on
 a disabled control, a read-only field (`type_text`), or a disabled option
 (`choose`). `type_text` stops at the field's `maxlength`, as typing does.
 
+`wasm-bindgen-test` runs every test of a file in one document, one after
+another, and an `id`, a `<label for>`, and a radio group's `name` are
+document-wide. Dropping the `Page` unmounts the component and removes its
+container, so bind it for the length of the test (`let page = mount(..)`).
 A test that panics leaves no container in the document for the next one:
 the next `mount` removes it. Its component is not unmounted, so an effect,
 a timer, or a window listener it set keeps running.
+
+A signal made before `mount` and moved into the view is still the test's
+to read, so a test can assert on the state an action reached
+(`assert_eq!(name.get_untracked(), "Ada")`) and not only on what the page
+shows.
 
 An `Element` here is a handle on a live node. It reads what the node holds
 when asked, and it is `Clone` where the native one is `Copy`. Once the
@@ -212,9 +226,60 @@ async fn a_click_updates_the_count() {
 }
 ```
 
-leptotes runs its own browser tests in headless Chrome and Firefox on
-every commit, and in Safari too in CI. The setup a crate needs to run the
-lane itself comes next.
+### Running the browser lane in your crate
+
+Put the browser tests in one integration test file (`tests/browser.rs`
+here) that starts as the example above does. Its first line compiles it
+for wasm32 only, so a native `cargo test` or `cargo nextest run` builds
+an empty file and runs nothing from it. Add `wasm-bindgen-test` for that
+target:
+
+```toml
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+```
+
+Cargo keeps the wasm32 build's `csr` apart from the native build's `ssr`
+under resolver 2 or 3, which a workspace without a root package has to
+ask for (`resolver = "3"`).
+
+The run needs three things a native test run does not:
+
+1. The wasm32 target: `rustup target add wasm32-unknown-unknown`.
+2. `wasm-bindgen-test-runner`, from the wasm-bindgen release whose
+   version `Cargo.lock` records (the runner refuses a test binary that
+   another version built), named in
+   `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER`.
+3. A WebDriver for the browser, named in `CHROMEDRIVER`, `GECKODRIVER`,
+   or `SAFARIDRIVER`. chromedriver has to be the one for the installed
+   Chrome's major version. Name one driver and unset the others: the
+   runner takes the first it finds, looking for geckodriver, then
+   safaridriver, then chromedriver, and macOS has safaridriver on `PATH`.
+
+Then name the test file, since a wasm32 build of the crate's native-lane
+tests fails (`leptotes::dom` is not there):
+
+```bash
+cargo test --target wasm32-unknown-unknown --test browser
+```
+
+[`scripts/browser-tests.sh`](scripts/browser-tests.sh) does all of that
+for leptotes, and a copy works in another crate from a directory one
+below its root. It fetches the runner and the drivers into
+`target/tools/`, then runs `tests/browser.rs` in headless Chrome and
+Firefox, or in the one browser `--browser chrome|firefox|safari` names.
+Its other arguments go to `cargo test`, so `scripts/browser-tests.sh -p
+my-components` picks a workspace member. Chrome and Firefox have to be
+installed.
+
+Safari runs only where it may be driven: `sudo safaridriver --enable`,
+and on Safari 27 also Settings › Developer › "Allow remote automation".
+
+leptotes runs its own browser tests this way in Chrome and Firefox on
+every commit, and in all three browsers in CI. The `browser` job in
+[`.github/workflows/test.yml`](.github/workflows/test.yml) is the CI
+side: GitHub's Ubuntu image has Chrome, a matching chromedriver, and
+Firefox, and its macOS image has Safari.
 
 ## Development
 

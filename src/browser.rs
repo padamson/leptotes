@@ -7,6 +7,28 @@
 //! something above the component (`html`, `body`, `:root`) can answer
 //! differently here than in the native lane, whose document is the
 //! component alone under an `html` root.
+//!
+//! A test is a `wasm-bindgen-test` test, in a file compiled for wasm32 only:
+//!
+//! ```no_run
+//! use leptos::prelude::*;
+//! use leptotes::browser::mount;
+//! use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+//!
+//! wasm_bindgen_test_configure!(run_in_browser);
+//!
+//! #[wasm_bindgen_test]
+//! async fn a_typed_name_reaches_the_signal() {
+//!     let name = RwSignal::new(String::new());
+//!     let page = mount(move || {
+//!         view! { <input on:input:target=move |ev| name.set(ev.target().value()) /> }
+//!     });
+//!
+//!     page.find("input").type_text("Ada").await;
+//!
+//!     assert_eq!(name.get_untracked(), "Ada", "{page}");
+//! }
+//! ```
 
 use std::any::Any;
 use std::fmt;

@@ -89,6 +89,18 @@ repos:
         types: [rust]
         pass_filenames: false
 
+      # The doctest above builds natively, where `browser` does not exist,
+      # so its examples are compiled here (`no_run`: nothing starts a
+      # browser). The filter leaves out the native lane's examples, which
+      # do not build for wasm32.
+      - id: cargo-doctest-wasm32
+        name: cargo test --doc (wasm32)
+        description: Compile the browser lane's doc examples
+        entry: cargo test --doc --target wasm32-unknown-unknown -- browser
+        language: system
+        pass_filenames: false
+        files: ^(src/(browser|common|lib)\.rs|Cargo\.(toml|lock))$
+
       # The browser lane in headless Chrome and Firefox, as the `Browser
       # tests` CI jobs run it. Needs both browsers installed; the script
       # fetches the drivers and the wasm-bindgen runner on its first run.

@@ -1,11 +1,14 @@
 # leptotes
 
-A library for testing Leptos components natively: `render` builds a view
-to its SSR HTML string inside a fresh reactive owner, and a plain `#[test]`
-asserts on that string. No browser, no `wasm-bindgen-test`. What it covers,
-what it leaves to playwright-rs end-to-end tests, and the backlog are in
-`docs/PLAN.md` and `docs/stories/`. New helpers land only when a consumer's
-component test needs one.
+A library for testing Leptos components, in two lanes that the build
+target picks. Natively, `render` builds a view to its SSR HTML string
+inside a fresh reactive owner, and a plain `#[test]` asserts on that
+string or queries it through `dom`, with no browser. On wasm32,
+`browser::mount` puts a component in a real page under
+`wasm-bindgen-test`, and a test acts on it. What it covers, what it leaves
+to playwright-rs end-to-end tests, and the backlog are in `docs/PLAN.md`
+and `docs/stories/`. New helpers land only when a consumer's component
+test needs one.
 
 ## Development
 
@@ -13,6 +16,7 @@ component test needs one.
 cargo build              # build
 cargo nextest run        # run tests
 cargo test --doc         # doc tests
+cargo test --doc --target wasm32-unknown-unknown -- browser  # compile the browser lane's doc examples
 scripts/browser-tests.sh # the browser lane, tests/browser.rs, in Chrome and Firefox
 scripts/browser-tests.sh --browser safari   # or chrome, or firefox: one browser
 cargo clippy             # lint
@@ -35,8 +39,10 @@ cargo install prek
 prek install --overwrite   # --overwrite replaces any legacy pre-commit hook
 ```
 
-Hooks mirror CI checks: fmt, clippy, check, nextest, doctest, deny, vet,
-and the skill version guard.
+Hooks mirror CI checks: fmt, clippy (native and wasm32), check, nextest,
+doctest (native, and the browser lane's examples compiled for wasm32),
+the browser tests in Chrome and Firefox, deny, vet, the skill version
+guard, and lockpatrol.
 
 Before a session's first commit in a clone, it checks that
 `.git/hooks/pre-commit` exists and that its second line reads
