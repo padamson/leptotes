@@ -1,13 +1,15 @@
 //! The browser lane, run with `scripts/browser-tests.sh`.
 //!
 //! A panic drops nothing here: the harness catches the trap and runs the
-//! next test in the same wasm instance. So a `should_panic` test leaves its
-//! container in the document. Every query is scoped to its own page's
-//! container, so the others do not see it, but an id is document-wide, so a
-//! test that looks one up through `document()` uses an id no other test has.
+//! next test in the same wasm instance, so the tests of what leptotes does
+//! after a panic raise one in an event handler, which the harness only logs.
 #![cfg(target_arch = "wasm32")]
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
 use leptotes::browser::{Element, Page, mount};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -569,4 +571,779 @@ fn an_element_panics_once_its_page_is_dropped() {
     let p = mount(|| view! { <p>"x"</p> }).find("p");
 
     let _ = p.text();
+}
+
+// A log the test holds, so an assertion reads the events a handler saw
+// rather than the text a view prints.
+fn log() -> RwSignal<Vec<String>> {
+    RwSignal::new(Vec::new())
+}
+
+fn note(log: RwSignal<Vec<String>>, entry: impl Into<String>) {
+    log.update(|log| log.push(entry.into()));
+}
+
+#[wasm_bindgen_test]
+async fn type_text_fires_input_then_change() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input on:input=move |_| note(seen, "input") on:change=move |_| note(seen, "change") /> }
+    });
+
+    page.find("input").type_text("hi").await;
+
+    assert_eq!(seen.get_untracked(), ["input", "change"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn an_input_handler_sees_the_typed_text() {
+    let seen = log();
+    let page =
+        mount(move || view! { <input on:input=move |ev| note(seen, event_target_value(&ev)) /> });
+
+    page.find("input").type_text("hi").await;
+
+    assert_eq!(seen.get_untracked(), ["hi"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_replaces_what_the_box_held() {
+    let page = mount(|| view! { <input value="old" /> });
+
+    page.find("input").type_text("new").await;
+
+    assert_eq!(page.find("input").value(), "new", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_types_into_a_textarea() {
+    let page = mount(|| view! { <textarea>"old"</textarea> });
+
+    page.find("textarea").type_text("new").await;
+
+    assert_eq!(page.find("textarea").value(), "new", "{page}");
+}
+
+// The browser sanitizes the value as it does a user's, so a range takes
+// its bound.
+#[wasm_bindgen_test]
+async fn type_text_into_a_range_leaves_the_value_the_browser_clamps_it_to() {
+    let page = mount(|| view! { <input type="range" min="0" max="1" step="any" /> });
+
+    page.find("input").type_text("7").await;
+
+    assert_eq!(page.find("input").value(), "1", "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: `type_text` types into a text field, not: <p>x</p>")]
+async fn type_text_panics_naming_an_element_that_takes_no_text() {
+    let page = mount(|| view! { <p>"x"</p> });
+
+    page.find("p").type_text("hi").await;
+}
+
+fn choices(seen: RwSignal<Vec<String>>) -> impl IntoView {
+    view! {
+        <select on:input=move |_| note(seen, "input") on:change=move |ev| note(seen, format!("change {}", event_target_value(&ev)))>
+            <option value="a">"A"</option>
+            <option value="b">"B"</option>
+        </select>
+    }
+}
+
+#[wasm_bindgen_test]
+async fn choose_fires_input_then_change_with_the_option_chosen() {
+    let seen = log();
+    let page = mount(move || choices(seen));
+
+    page.find("select").choose("b").await;
+
+    assert_eq!(seen.get_untracked(), ["input", "change b"], "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: no option of this <select> has the value `z`: <select>")]
+async fn choose_panics_naming_a_value_no_option_has() {
+    let page = mount(|| choices(log()));
+
+    page.find("select").choose("z").await;
+}
+
+// An empty value is one no option here has.
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: no option of this <select> has the value ``")]
+async fn choose_panics_for_an_empty_value_no_option_has() {
+    let page = mount(|| choices(log()));
+
+    page.find("select").choose("").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: `choose` picks an option of a <select>, not: <p>x</p>")]
+async fn choose_panics_naming_an_element_that_is_not_a_select() {
+    let page = mount(|| view! { <p>"x"</p> });
+
+    page.find("p").choose("a").await;
+}
+
+#[wasm_bindgen_test]
+async fn check_checks_a_box_and_its_change_handler_sees_it() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input type="checkbox" on:change=move |ev| note(seen, event_target_checked(&ev).to_string()) /> }
+    });
+
+    page.find("input").check().await;
+
+    assert_eq!(seen.get_untracked(), ["true"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn check_checks_a_radio_button() {
+    let page = mount(|| view! { <input type="radio" name="size" /> });
+
+    page.find("input").check().await;
+
+    assert_eq!(page.count("input:checked"), 1, "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn check_leaves_a_checked_box_alone_firing_nothing() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input type="checkbox" checked on:click=move |_| note(seen, "click") on:change=move |_| note(seen, "change") /> }
+    });
+
+    page.find("input").check().await;
+
+    assert_eq!(seen.get_untracked(), Vec::<String>::new(), "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: the box is still unchecked after a click: <input type=\"checkbox\">"
+)]
+async fn check_panics_when_a_handler_keeps_the_box_unchecked() {
+    let page = mount(|| view! { <input type="checkbox" on:click=|ev| ev.prevent_default() /> });
+
+    page.find("input").check().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `check` checks a checkbox or a radio button, not: <input type=\"text\">"
+)]
+async fn check_panics_naming_an_input_that_is_not_a_box() {
+    let page = mount(|| view! { <input type="text" /> });
+
+    page.find("input").check().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: `check` checks a checkbox or a radio button, not: <p>x</p>")]
+async fn check_panics_naming_an_element_that_is_not_an_input() {
+    let page = mount(|| view! { <p>"x"</p> });
+
+    page.find("p").check().await;
+}
+
+// `blur` does not bubble; `focusout`, which follows it, does.
+#[wasm_bindgen_test]
+async fn blur_fires_focusout_which_reaches_an_ancestor() {
+    let seen = log();
+    let page =
+        mount(move || view! { <div on:focusout=move |_| note(seen, "focusout")><input /></div> });
+
+    page.find("input").blur().await;
+
+    assert_eq!(seen.get_untracked(), ["focusout"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn press_fires_keydown_then_keyup_naming_the_key() {
+    let seen = log();
+    let page = mount(move || {
+        view! {
+            <input
+                on:keydown=move |ev| note(seen, format!("down {}", ev.key()))
+                on:keyup=move |ev| note(seen, format!("up {}", ev.key()))
+            />
+        }
+    });
+
+    page.find("input").press("Enter").await;
+
+    assert_eq!(seen.get_untracked(), ["down Enter", "up Enter"], "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: the element is no longer in the page: <p>old</p>")]
+async fn type_text_panics_for_an_element_no_longer_in_the_page() {
+    let (_page, p) = a_removed_element().await;
+
+    p.type_text("x").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: the element is no longer in the page: <p>old</p>")]
+async fn choose_panics_for_an_element_no_longer_in_the_page() {
+    let (_page, p) = a_removed_element().await;
+
+    p.choose("x").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: the element is no longer in the page: <p>old</p>")]
+async fn check_panics_for_an_element_no_longer_in_the_page() {
+    let (_page, p) = a_removed_element().await;
+
+    p.check().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: the element is no longer in the page: <p>old</p>")]
+async fn blur_panics_for_an_element_no_longer_in_the_page() {
+    let (_page, p) = a_removed_element().await;
+
+    p.blur().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: the element is no longer in the page: <p>old</p>")]
+async fn press_panics_for_an_element_no_longer_in_the_page() {
+    let (_page, p) = a_removed_element().await;
+
+    p.press("Enter").await;
+}
+
+// A click leptotes does not make, on a button whose handler panics. The
+// harness logs the panic and the test goes on, and since no leptotes call
+// follows, leptotes cannot tell the test from one the panic ended.
+fn click_unseen(selector: &str) {
+    document()
+        .query_selector(selector)
+        .expect("a valid selector")
+        .expect("a match")
+        .unchecked_into::<leptos::web_sys::HtmlElement>()
+        .click();
+}
+
+#[wasm_bindgen_test]
+fn the_next_mount_removes_a_page_a_panic_left() {
+    let _left = mount(
+        || view! { <button id="left-by-a-panic" on:click=|_| panic!("a handler panicked on purpose")>"x"</button> },
+    );
+    click_unseen("#left-by-a-panic");
+
+    let _page = mount(|| view! { <p>"next"</p> });
+
+    assert_eq!(
+        document()
+            .get_element_by_id("left-by-a-panic")
+            .map(|found| found.outer_html()),
+        None
+    );
+}
+
+#[wasm_bindgen_test]
+fn only_the_first_mount_after_a_panic_removes_pages() {
+    let _left = mount(
+        || view! { <button id="before-two-mounts" on:click=|_| panic!("a handler panicked on purpose")>"x"</button> },
+    );
+    click_unseen("#before-two-mounts");
+
+    let first = mount(|| view! { <p>"first"</p> });
+    let _second = mount(|| view! { <p>"second"</p> });
+
+    assert_eq!(first.count("p"), 1);
+}
+
+#[wasm_bindgen_test]
+fn a_page_read_after_a_panic_outlives_the_next_mount() {
+    let page = mount(
+        || view! { <button id="read-after-a-panic" on:click=|_| panic!("a handler panicked on purpose")>"x"</button> },
+    );
+    click_unseen("#read-after-a-panic");
+
+    let _ = page.count("button");
+    let _next = mount(|| view! { <p>"next"</p> });
+
+    assert_eq!(page.count("button"), 1);
+}
+
+#[wasm_bindgen_test]
+async fn a_page_outlives_its_handler_s_panic_and_the_next_mount() {
+    let page = mount(
+        || view! { <button on:click=|_| panic!("a handler panicked on purpose")>"x"</button> },
+    );
+
+    page.find("button").click().await;
+    let _next = mount(|| view! { <p>"next"</p> });
+
+    assert_eq!(page.count("button"), 1);
+}
+
+#[derive(Clone)]
+struct Theme;
+
+// A panic inside `Owner::with` leaves that owner the current one, and a
+// component mounted under it would inherit its context.
+#[wasm_bindgen_test]
+fn the_next_mount_is_outside_the_owner_a_panic_left() {
+    let owner = Owner::new();
+    owner.with(|| provide_context(Theme));
+    let _left = mount(move || {
+        view! { <button id="owner-left-by-a-panic" on:click=move |_| owner.with(|| panic!("a handler panicked on purpose"))>"x"</button> }
+    });
+    click_unseen("#owner-left-by-a-panic");
+
+    let inherited = Rc::new(Cell::new(None));
+    let _page = mount({
+        let inherited = Rc::clone(&inherited);
+        move || {
+            inherited.set(Some(use_context::<Theme>().is_some()));
+            view! { <p>"next"</p> }
+        }
+    });
+
+    assert_eq!(inherited.get(), Some(false));
+}
+
+// Leptos attaches a handler to its element unless its `delegation` feature
+// is on, so only a handler on an ancestor needs these events to bubble.
+#[wasm_bindgen_test]
+async fn type_text_s_input_and_change_reach_an_ancestor() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <form on:input=move |_| note(seen, "input") on:change=move |_| note(seen, "change")><input /></form> }
+    });
+
+    page.find("input").type_text("hi").await;
+
+    assert_eq!(seen.get_untracked(), ["input", "change"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn press_s_keys_reach_an_ancestor() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <form on:keydown=move |_| note(seen, "down") on:keyup=move |_| note(seen, "up")><input /></form> }
+    });
+
+    page.find("input").press("Enter").await;
+
+    assert_eq!(seen.get_untracked(), ["down", "up"], "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `type_text` types into a text field, not: <input type=\"checkbox\">"
+)]
+async fn type_text_panics_naming_an_input_that_takes_no_text() {
+    let page = mount(|| view! { <input type="checkbox" /> });
+
+    page.find("input").type_text("x").await;
+}
+
+// The browser throws for a file input's value, which would skip the panic
+// hook and leave the page mounted.
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `type_text` types into a text field, not: <input type=\"file\">"
+)]
+async fn type_text_panics_naming_a_file_input() {
+    let page = mount(|| view! { <input type="file" /> });
+
+    page.find("input").type_text("a.txt").await;
+}
+
+#[wasm_bindgen_test]
+async fn type_text_into_a_number_box_reads_what_is_not_a_number_as_empty() {
+    let page = mount(|| view! { <input type="number" value="2" /> });
+
+    page.find("input").type_text("two").await;
+
+    assert_eq!(page.find("input").value(), "", "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `type_text` cannot act on a disabled element: <input disabled=\"\">"
+)]
+async fn type_text_panics_naming_a_disabled_input() {
+    let page = mount(|| view! { <input disabled /> });
+
+    page.find("input").type_text("x").await;
+}
+
+// `<fieldset disabled>` disables what it holds, which the field's own
+// `disabled` does not show.
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: `type_text` cannot act on a disabled element: <textarea>")]
+async fn type_text_panics_inside_a_disabled_fieldset() {
+    let page = mount(|| view! { <fieldset disabled><textarea></textarea></fieldset> });
+
+    page.find("textarea").type_text("x").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `type_text` cannot type into a read-only field: <input readonly=\"\">"
+)]
+async fn type_text_panics_naming_a_read_only_input() {
+    let page = mount(|| view! { <input readonly /> });
+
+    page.find("input").type_text("x").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `type_text` cannot type into a read-only field: <textarea readonly=\"\">"
+)]
+async fn type_text_panics_naming_a_read_only_textarea() {
+    let page = mount(|| view! { <textarea readonly></textarea> });
+
+    page.find("textarea").type_text("x").await;
+}
+
+// Preselected `b`, so that choosing `a`, at index 0, is a change.
+#[wasm_bindgen_test]
+async fn choose_picks_the_first_option() {
+    let page = mount(|| {
+        view! { <select><option value="a">"A"</option><option value="b" selected>"B"</option></select> }
+    });
+
+    page.find("select").choose("a").await;
+
+    assert_eq!(page.find("select").value(), "a", "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `choose` cannot act on a disabled element: <select disabled=\"\">"
+)]
+async fn choose_panics_naming_a_disabled_select() {
+    let page = mount(|| view! { <select disabled><option value="a">"A"</option></select> });
+
+    page.find("select").choose("a").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(expected = "leptotes: `choose` cannot pick the disabled option `b`: <select>")]
+async fn choose_panics_naming_a_disabled_option() {
+    let page = mount(|| {
+        view! { <select><option value="a">"A"</option><option value="b" disabled>"B"</option></select> }
+    });
+
+    page.find("select").choose("b").await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `check` cannot act on a disabled element: <input type=\"checkbox\" disabled=\"\">"
+)]
+async fn check_panics_naming_a_disabled_box() {
+    let page = mount(|| view! { <input type="checkbox" disabled /> });
+
+    page.find("input").check().await;
+}
+
+#[wasm_bindgen_test]
+async fn blur_fires_blur_then_focusout() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input on:blur=move |_| note(seen, "blur") on:focusout=move |_| note(seen, "focusout") /> }
+    });
+
+    page.find("input").blur().await;
+
+    assert_eq!(seen.get_untracked(), ["blur", "focusout"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn blur_does_not_reach_an_ancestor() {
+    let seen = log();
+    let page = mount(move || view! { <form on:blur=move |_| note(seen, "blur")><input /></form> });
+
+    page.find("input").blur().await;
+
+    assert_eq!(seen.get_untracked(), Vec::<String>::new(), "{page}");
+}
+
+// A handler can cancel a key, as a real one can.
+#[wasm_bindgen_test]
+async fn press_s_keydown_can_be_cancelled() {
+    let seen = log();
+    let page = mount(move || {
+        view! {
+            <input on:keydown=move |ev| {
+                ev.prevent_default();
+                note(seen, ev.default_prevented().to_string());
+            } />
+        }
+    });
+
+    page.find("input").press("a").await;
+
+    assert_eq!(seen.get_untracked(), ["true"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn press_enter_submits_no_form() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <form on:submit=move |ev| { ev.prevent_default(); note(seen, "submit") }><input /></form> }
+    });
+
+    page.find("input").press("Enter").await;
+
+    assert_eq!(seen.get_untracked(), Vec::<String>::new(), "{page}");
+}
+
+// Leptos redraws from a task it queues, so each of these reads the page
+// only after the action's wait for Leptos.
+#[wasm_bindgen_test]
+async fn the_page_shows_what_a_typed_value_changed() {
+    let page = mount(|| {
+        let text = RwSignal::new(String::new());
+        view! { <input on:input=move |ev| text.set(event_target_value(&ev)) /><p>{text}</p> }
+    });
+
+    page.find("input").type_text("hi").await;
+
+    assert_eq!(page.find("p").text(), "hi", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn the_page_shows_what_a_chosen_option_changed() {
+    let page = mount(|| {
+        let chosen = RwSignal::new(String::new());
+        view! {
+            <select on:change=move |ev| chosen.set(event_target_value(&ev))>
+                <option value="a">"A"</option><option value="b">"B"</option>
+            </select>
+            <p>{chosen}</p>
+        }
+    });
+
+    page.find("select").choose("b").await;
+
+    assert_eq!(page.find("p").text(), "b", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn the_page_shows_what_a_checked_box_changed() {
+    let page = mount(|| {
+        let on = RwSignal::new(false);
+        view! { <input type="checkbox" on:change=move |ev| on.set(event_target_checked(&ev)) /><p>{move || on.get().to_string()}</p> }
+    });
+
+    page.find("input").check().await;
+
+    assert_eq!(page.find("p").text(), "true", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn the_page_shows_what_a_blur_changed() {
+    let page = mount(|| {
+        let left = RwSignal::new(false);
+        view! { <input on:blur=move |_| left.set(true) /><p>{move || left.get().to_string()}</p> }
+    });
+
+    page.find("input").blur().await;
+
+    assert_eq!(page.find("p").text(), "true", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn the_page_shows_what_a_pressed_key_changed() {
+    let page = mount(|| {
+        let key = RwSignal::new(String::new());
+        view! { <input on:keydown=move |ev| key.set(ev.key()) /><p>{key}</p> }
+    });
+
+    page.find("input").press("Enter").await;
+
+    assert_eq!(page.find("p").text(), "Enter", "{page}");
+}
+
+// The harness logs a handler's panic and runs the rest of the test, so the
+// page stays until the test ends. The panic's message shows in the output.
+#[wasm_bindgen_test]
+async fn a_handler_s_panic_leaves_the_page_mounted() {
+    let page = mount(
+        || view! { <button on:click=|_| panic!("a handler panicked on purpose")>"x"</button> },
+    );
+
+    page.find("button").click().await;
+
+    assert_eq!(page.count("button"), 1, "{page}");
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `click` cannot act on a disabled element: <button disabled=\"\">"
+)]
+async fn click_panics_naming_a_disabled_button() {
+    let page = mount(|| view! { <button disabled>"x"</button> });
+
+    page.find("button").click().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `blur` cannot act on a disabled element: <input disabled=\"\">"
+)]
+async fn blur_panics_naming_a_disabled_input() {
+    let page = mount(|| view! { <input disabled /> });
+
+    page.find("input").blur().await;
+}
+
+#[wasm_bindgen_test]
+#[should_panic(
+    expected = "leptotes: `press` cannot act on a disabled element: <input disabled=\"\">"
+)]
+async fn press_panics_naming_a_disabled_input() {
+    let page = mount(|| view! { <input disabled /> });
+
+    page.find("input").press("Enter").await;
+}
+
+// `readonly` does not apply to a range, so a user can still drag it.
+#[wasm_bindgen_test]
+async fn type_text_moves_a_range_marked_read_only() {
+    let page = mount(|| view! { <input type="range" readonly min="0" max="10" /> });
+
+    page.find("input").type_text("3").await;
+
+    assert_eq!(page.find("input").value(), "3", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_sets_a_color_marked_read_only() {
+    let page = mount(|| view! { <input type="color" readonly /> });
+
+    page.find("input").type_text("#ff0000").await;
+
+    assert_eq!(page.find("input").value(), "#ff0000", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn choose_picks_an_enabled_option_past_a_disabled_one_with_the_same_value() {
+    let page = mount(|| {
+        view! {
+            <select>
+                <option value="a">"first"</option>
+                <option value="x" disabled>"second"</option>
+                <option value="x">"third"</option>
+            </select>
+        }
+    });
+
+    page.find("select").choose("x").await;
+
+    assert_eq!(page.texts("option:checked"), ["third"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn choose_fires_nothing_for_the_option_already_chosen() {
+    let seen = log();
+    let page = mount(move || choices(seen));
+
+    page.find("select").choose("a").await;
+
+    assert_eq!(seen.get_untracked(), Vec::<String>::new(), "{page}");
+}
+
+fn multiple_choices(seen: RwSignal<Vec<String>>) -> impl IntoView {
+    view! {
+        <select multiple on:input=move |_| note(seen, "input") on:change=move |_| note(seen, "change")>
+            <option value="a" selected>"A"</option>
+            <option value="b" selected>"B"</option>
+            <option value="c">"C"</option>
+        </select>
+    }
+}
+
+#[wasm_bindgen_test]
+async fn choose_leaves_its_option_the_only_one_chosen_in_a_multiple_select() {
+    let page = mount(|| multiple_choices(log()));
+
+    page.find("select").choose("c").await;
+
+    assert_eq!(page.texts("option:checked"), ["C"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn choose_fires_input_then_change_when_it_narrows_a_multiple_selection() {
+    let seen = log();
+    let page = mount(move || multiple_choices(seen));
+
+    page.find("select").choose("b").await;
+
+    assert_eq!(seen.get_untracked(), ["input", "change"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_stops_at_an_input_s_maxlength() {
+    let page = mount(|| view! { <input maxlength="3" /> });
+
+    page.find("input").type_text("abcdef").await;
+
+    assert_eq!(page.find("input").value(), "abc", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_stops_at_a_textarea_s_maxlength() {
+    let page = mount(|| view! { <textarea maxlength="3"></textarea> });
+
+    page.find("textarea").type_text("abcdef").await;
+
+    assert_eq!(page.find("textarea").value(), "abc", "{page}");
+}
+
+// A browser counts `maxlength` in UTF-16 code units, and the emoji is two.
+#[wasm_bindgen_test]
+async fn type_text_leaves_out_a_character_that_straddles_maxlength() {
+    let page = mount(|| view! { <input maxlength="2" /> });
+
+    page.find("input").type_text("a\u{1f600}").await;
+
+    assert_eq!(page.find("input").value(), "a", "{page}");
+}
+
+// `maxlength` applies to the text types alone.
+#[wasm_bindgen_test]
+async fn type_text_ignores_maxlength_on_a_number_box() {
+    let page = mount(|| view! { <input type="number" maxlength="3" /> });
+
+    page.find("input").type_text("123456").await;
+
+    assert_eq!(page.find("input").value(), "123456", "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn type_text_fires_no_change_for_the_text_the_box_holds() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input value="same" on:input=move |_| note(seen, "input") on:change=move |_| note(seen, "change") /> }
+    });
+
+    page.find("input").type_text("same").await;
+
+    assert_eq!(seen.get_untracked(), ["input"], "{page}");
+}
+
+#[wasm_bindgen_test]
+async fn press_s_events_name_the_key_and_carry_no_code() {
+    let seen = log();
+    let page = mount(move || {
+        view! { <input on:keydown=move |ev| note(seen, format!("{} {:?} {}", ev.key(), ev.code(), ev.key_code())) /> }
+    });
+
+    page.find("input").press("Enter").await;
+
+    assert_eq!(seen.get_untracked(), ["Enter \"\" 0"], "{page}");
 }

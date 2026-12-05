@@ -10,6 +10,8 @@
 
 use std::any::Any;
 use std::fmt;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use leptos::mount::mount_to;
 use leptos::prelude::*;
@@ -35,9 +37,20 @@ where
     // A tag no component's selector names, so that `div p` does not match
     // a top-level `<p>` through the container.
     let container: web_sys::HtmlElement = document
-        .create_element("leptotes-page")
+        .create_element(CONTAINER)
         .expect("leptotes: cannot create a container")
         .unchecked_into();
+    note_panics();
+    if PANICKED.swap(false, Ordering::Relaxed) {
+        while let Ok(Some(left)) = document.query_selector(CONTAINER) {
+            left.remove();
+        }
+        // The panic may have come inside `Owner::with`, which restores the
+        // owner before it only on a return.
+        if let Some(left) = Owner::current() {
+            left.unset();
+        }
+    }
     document
         .body()
         .expect("leptotes: no <body> to mount into")
@@ -50,14 +63,57 @@ where
     }
 }
 
+const CONTAINER: &str = "leptotes-page";
+
+// Set at a panic, and cleared by the next call that shows the test went on.
+static PANICKED: AtomicBool = AtomicBool::new(false);
+
+/// A panic in a test traps without dropping its `Page`, and the harness runs
+/// the next test in the same document, so a hook in front of the harness's
+/// notes the panic for the next `mount`, which removes the pages it finds.
+/// The hook removes nothing itself, because a panic in an event handler does
+/// not end the test, which goes on reading its page.
+fn note_panics() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        let next = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            PANICKED.store(true, Ordering::Relaxed);
+            next(info);
+        }));
+    });
+}
+
+// A test that reads or acts on a page is still running, so the pages in the
+// document are its own and the next `mount` keeps them.
+fn went_on() {
+    PANICKED.store(false, Ordering::Relaxed);
+}
+
+// Let Leptos react to what an action fired. A handler's panic is behind the
+// action by now, and the test went on.
+async fn react() {
+    leptos::task::tick().await;
+    went_on();
+}
+
 /// A mounted component. Its queries see only what it mounted. It prints as
 /// the container's live markup, so `"{page}"` makes a failure message show
 /// what the page shows. Dropping it unmounts the component and removes its
 /// container.
 ///
-/// A test that panics does not drop its `Page`, and the tests after it run
-/// in the same document. Their queries do not see what it left, but an
-/// `id`, a `<label for>`, and a radio group's `name` are document-wide.
+/// A test that panics does not drop its `Page`, and the next test runs in
+/// the same document, so the next `mount` after a panic removes the
+/// containers it finds. The component itself is never unmounted: an effect,
+/// a timer, or a listener it set on the window keeps running. A test that
+/// survives a panic (one in an event handler, which the harness only logs)
+/// keeps its pages, provided it reads or acts on one before it next calls
+/// `mount`.
+///
+/// That needs leptotes's panic hook, installed at the first `mount`, which
+/// a test that sets its own hook after that replaces. A failure that is not
+/// a Rust panic (an exception a browser API throws) leaves the container in
+/// place.
 pub struct Page {
     container: Element,
     _unmount: Box<dyn Any>,
@@ -175,11 +231,30 @@ pub struct Element(web_sys::Element);
 impl Element {
     #[track_caller]
     fn live(&self) -> &web_sys::Element {
+        went_on();
         assert!(
             self.0.is_connected(),
             "leptotes: the element is no longer in the page: {self}"
         );
         &self.0
+    }
+
+    // What a user can act on: in the page, and not disabled. `:disabled`
+    // also covers a control that a disabled `<fieldset>` holds.
+    fn actionable(&self, action: &str) -> &web_sys::Element {
+        let element = self.live();
+        assert!(
+            !is_disabled(element),
+            "leptotes: `{action}` cannot act on a disabled element: {self}"
+        );
+        element
+    }
+
+    fn writable(&self, read_only: bool) {
+        assert!(
+            !read_only,
+            "leptotes: `type_text` cannot type into a read-only field: {self}"
+        );
     }
 
     /// The element's [`text_content`](Self::text_content) with HTML
@@ -373,15 +448,241 @@ impl Element {
     ///
     /// # Panics
     ///
-    /// If the element is not an HTML element (an SVG one, say), printing it;
-    /// or if it is no longer in the page, where a click would reach nothing.
+    /// If the element is not an HTML element (an SVG one, say) or is
+    /// disabled, where a click does nothing, printing it; or if it is no
+    /// longer in the page, where a click would reach nothing.
     pub async fn click(&self) {
-        let Some(element) = self.live().dyn_ref::<web_sys::HtmlElement>() else {
+        let Some(element) = self.actionable("click").dyn_ref::<web_sys::HtmlElement>() else {
             panic!("leptotes: cannot click a non-HTML element: {self}")
         };
         element.click();
-        leptos::task::tick().await;
+        react().await;
     }
+
+    /// Replace the value of an `<input>` or `<textarea>` with `text`, fire
+    /// `input` and then `change` at it, and let Leptos react.
+    ///
+    /// The browser takes the value as it would a user's, so a range clamps
+    /// it to its bounds and a number box reads what is not a number as
+    /// empty, and the text stops at the field's `maxlength`. A browser
+    /// fires `change` when the field is committed, on blur or Enter; here
+    /// it follows `input` at once, unless the field holds what it held
+    /// before.
+    ///
+    /// # Panics
+    ///
+    /// If the element is not a field a user types into (a checkbox or a
+    /// file input, say), or is disabled or read-only, printing it; or if it
+    /// is no longer in the page.
+    pub async fn type_text(&self, text: &str) {
+        let element = self.actionable("type_text");
+        let changed = if let Some(input) = element
+            .dyn_ref::<web_sys::HtmlInputElement>()
+            .filter(|input| TEXT_INPUTS.contains(&input.type_().as_str()))
+        {
+            let kind = input.type_();
+            // `readonly` does not apply to a range or a color.
+            self.writable(input.read_only() && !matches!(kind.as_str(), "range" | "color"));
+            let held = input.value();
+            let limit = if LENGTH_LIMITED.contains(&kind.as_str()) {
+                input.max_length()
+            } else {
+                NO_LIMIT
+            };
+            input.set_value(within(text, limit));
+            input.value() != held
+        } else if let Some(textarea) = element.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+            self.writable(textarea.read_only());
+            let held = textarea.value();
+            textarea.set_value(within(text, textarea.max_length()));
+            textarea.value() != held
+        } else {
+            panic!("leptotes: `type_text` types into a text field, not: {self}")
+        };
+        dispatch(element, &event("input"));
+        if changed {
+            dispatch(element, &event("change"));
+        }
+        react().await;
+    }
+
+    /// Choose the option of a `<select>` whose value is `value`, fire
+    /// `input` and then `change` at it, as a browser does when a user picks
+    /// one, and let Leptos react. The option is left the only one chosen,
+    /// in a `multiple` select too, as after a plain click on it. If it
+    /// already was, nothing fires.
+    ///
+    /// # Panics
+    ///
+    /// If the element is not a `<select>`, is disabled, or has no enabled
+    /// option with `value`, printing it; or if it is no longer in the page.
+    /// A `choose` that panics leaves the `<select>` as it was.
+    pub async fn choose(&self, value: &str) {
+        let element = self.actionable("choose");
+        let Some(select) = element.dyn_ref::<web_sys::HtmlSelectElement>() else {
+            panic!("leptotes: `choose` picks an option of a <select>, not: {self}")
+        };
+        let options: Vec<web_sys::HtmlOptionElement> = (0..select.length())
+            .filter_map(|index| select.item(index))
+            .map(JsCast::unchecked_into)
+            .collect();
+        let mut named = options.iter().filter(|option| option.value() == value);
+        let Some(option) = named.clone().find(|option| !is_disabled(option)) else {
+            assert!(
+                named.next().is_some(),
+                "leptotes: no option of this <select> has the value `{value}`: {self}"
+            );
+            panic!("leptotes: `choose` cannot pick the disabled option `{value}`: {self}")
+        };
+        let alone = options
+            .iter()
+            .all(|other| other.selected() == (other == option));
+        if !alone {
+            option.set_selected(true);
+            for other in options.iter().filter(|other| *other != option) {
+                other.set_selected(false);
+            }
+            dispatch(element, &event("input"));
+            dispatch(element, &event("change"));
+        }
+        react().await;
+    }
+
+    /// Check a checkbox or radio button by clicking it, which fires `click`,
+    /// `input`, and `change`, and let Leptos react. One already checked is
+    /// left alone, and fires nothing.
+    ///
+    /// # Panics
+    ///
+    /// If the element is neither, is disabled, or a click handler keeps it
+    /// unchecked, printing it; or if it is no longer in the page.
+    pub async fn check(&self) {
+        let Some(input) = self
+            .actionable("check")
+            .dyn_ref::<web_sys::HtmlInputElement>()
+            .filter(|input| matches!(input.type_().as_str(), "checkbox" | "radio"))
+        else {
+            panic!("leptotes: `check` checks a checkbox or a radio button, not: {self}")
+        };
+        if !input.checked() {
+            input.click();
+            assert!(
+                input.checked(),
+                "leptotes: the box is still unchecked after a click: {self}"
+            );
+        }
+        react().await;
+    }
+
+    /// Fire `blur` and then `focusout`, which bubbles, at the element, as a
+    /// browser does when focus leaves it, and let Leptos react. It moves no
+    /// focus: the element need not have had it.
+    ///
+    /// # Panics
+    ///
+    /// If the element is disabled, which a user cannot focus, printing it;
+    /// or if it is no longer in the page.
+    pub async fn blur(&self) {
+        let element = self.actionable("blur");
+        dispatch(element, &focus_event("blur", false));
+        dispatch(element, &focus_event("focusout", true));
+        react().await;
+    }
+
+    /// Fire `keydown` and then `keyup` for `key` (a `KeyboardEvent.key`,
+    /// such as `Enter` or `a`) at the element, and let Leptos react. The
+    /// browser does nothing more with them: no character is typed, and
+    /// Enter submits no form. The events carry the key alone: their `code`
+    /// is empty and their `keyCode` is 0, so a handler that reads either
+    /// sees no key.
+    ///
+    /// # Panics
+    ///
+    /// If the element is disabled, which a user cannot focus, printing it;
+    /// or if it is no longer in the page.
+    pub async fn press(&self, key: &str) {
+        let element = self.actionable("press");
+        dispatch(element, &key_event("keydown", key));
+        dispatch(element, &key_event("keyup", key));
+        react().await;
+    }
+}
+
+fn is_disabled(element: &web_sys::Element) -> bool {
+    element.matches(":disabled").unwrap_or(false)
+}
+
+// The `<input>` types a user types into. The rest take a click, a file, or
+// nothing, and a file input throws for any value but empty.
+const TEXT_INPUTS: &[&str] = &[
+    "text",
+    "search",
+    "email",
+    "url",
+    "tel",
+    "password",
+    "number",
+    "range",
+    "color",
+    "date",
+    "month",
+    "week",
+    "time",
+    "datetime-local",
+];
+
+// The `<input>` types `maxlength` applies to.
+const LENGTH_LIMITED: &[&str] = &["text", "search", "email", "url", "tel", "password"];
+
+// What `maxLength` reads where the attribute is not set.
+const NO_LIMIT: i32 = -1;
+
+// As much of `text` as `limit` allows. A browser counts `maxlength` in
+// UTF-16 code units, and a character that would straddle the limit is left
+// out.
+fn within(text: &str, limit: i32) -> &str {
+    let Ok(limit) = usize::try_from(limit) else {
+        return text;
+    };
+    let mut units = 0;
+    for (at, character) in text.char_indices() {
+        units += character.len_utf16();
+        if units > limit {
+            return &text[..at];
+        }
+    }
+    text
+}
+
+fn dispatch(element: &web_sys::Element, event: &web_sys::Event) {
+    element
+        .dispatch_event(event)
+        .expect("leptotes: the browser cannot dispatch an event");
+}
+
+fn event(name: &str) -> web_sys::Event {
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    web_sys::Event::new_with_event_init_dict(name, &init)
+        .expect("leptotes: the browser cannot create an event")
+}
+
+fn focus_event(name: &str, bubbles: bool) -> web_sys::Event {
+    let init = web_sys::FocusEventInit::new();
+    init.set_bubbles(bubbles);
+    web_sys::FocusEvent::new_with_focus_event_init_dict(name, &init)
+        .expect("leptotes: the browser cannot create a focus event")
+        .into()
+}
+
+fn key_event(name: &str, key: &str) -> web_sys::Event {
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    init.set_key(key);
+    web_sys::KeyboardEvent::new_with_keyboard_event_init_dict(name, &init)
+        .expect("leptotes: the browser cannot create a keyboard event")
+        .into()
 }
 
 impl fmt::Display for Element {

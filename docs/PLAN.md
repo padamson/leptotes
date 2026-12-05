@@ -21,7 +21,7 @@ holding pen.
   and `dom` (Leptos `ssr`); a wasm32 build has `browser` (Leptos `csr`), which
   mounts one component with `leptos::mount::mount_to` and acts on it (`click`,
   `type_text`, …). There is no jsdom for Rust/wasm, so the browser lane runs
-  in headless Chrome. One crate rather than a sibling `leptotes-browser`, so
+  in real browsers: Chrome, Firefox, and Safari. One crate rather than a sibling `leptotes-browser`, so
   consumers keep one version and one dependency line. Decided 2026-11-29.
 - **Complements, doesn't replace, playwright.** Layout, visibility, and
   journeys across pages stay with playwright-rs.

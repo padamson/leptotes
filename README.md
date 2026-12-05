@@ -151,8 +151,30 @@ on it. `mount` gives a `Page`, and a `Page` and an `Element` have the
 native lane's queries (`find`, `find_all`, `count`, `texts`, `attrs`,
 `text_contents`, and `root` on a `Page`), with the browser's own
 `querySelectorAll` answering the selector. An `Element` adds `value()`, an
-input's current value, and `click()`, which waits for Leptos to react. A
-`Page` prints as its live markup, so `"{page}"` shows what the page shows.
+input's current value, and the actions below. A `Page` prints as its live
+markup, so `"{page}"` shows what the page shows.
+
+Each action fires the events its rustdoc names at the element and waits
+for Leptos to react. It fires those events alone, with no pointer events
+and no move of focus, so a test of what a handler does is the same in
+every browser:
+
+| Action | Fires |
+|---|---|
+| `click()` | `click`, through `HTMLElement.click()` |
+| `type_text(text)` | `input` then `change`, after replacing the value of an `<input>` or `<textarea>`; no `change` if the value is what it was |
+| `choose(value)` | `input` then `change`, after leaving the `<select>`'s option with that value the only one chosen; nothing if it already was |
+| `check()` | a click on a checkbox or radio button that is not checked yet (`click`, `input`, `change`) |
+| `blur()` | `blur` then `focusout` |
+| `press(key)` | `keydown` then `keyup`, with no default action: no character typed, no form submitted. The events carry `key` alone: `code` is empty and `keyCode` is 0 |
+
+An action panics, printing the element, where a user could not act: on
+a disabled control, a read-only field (`type_text`), or a disabled option
+(`choose`). `type_text` stops at the field's `maxlength`, as typing does.
+
+A test that panics leaves no container in the document for the next one:
+the next `mount` removes it. Its component is not unmounted, so an effect,
+a timer, or a window listener it set keeps running.
 
 An `Element` here is a handle on a live node. It reads what the node holds
 when asked, and it is `Clone` where the native one is `Copy`. Once the
@@ -190,10 +212,9 @@ async fn a_click_updates_the_count() {
 }
 ```
 
-leptotes runs its own browser tests in headless Chrome and Firefox, on
-every commit and in CI. More actions (typing, choosing an option,
-checking a box) come next, and with them the setup a crate needs to run
-the lane itself.
+leptotes runs its own browser tests in headless Chrome and Firefox on
+every commit, and in Safari too in CI. The setup a crate needs to run the
+lane itself comes next.
 
 ## Development
 

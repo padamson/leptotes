@@ -34,14 +34,14 @@ runs in seconds and needs no app around it.
         (`style.getPropertyValue`), not the attribute's text, so a
         longhand answers from a shorthand; `cssparser` stays native-only
 - **D8.2 — actions**
-  - [ ] `type_text`, `choose`, `check`, `blur`, and `press`, each firing
+  - [x] `type_text`, `choose`, `check`, `blur`, and `press`, each firing
         the events its doc names, then awaiting Leptos's reaction
-  - [ ] a Safari entry in the CI matrix, on macos-latest, since activation
+  - [x] a Safari entry in the CI matrix, on macos-latest, since activation
         and focus are where the engines differ (Safari does not focus a
         clicked button)
-  - [ ] a test that panics does not leave its container in the document
+  - [x] a test that panics does not leave its container in the document
         for the tests after it, since an `id`, a `<label for>`, and a radio
-        group's `name` are document-wide and `check` will click labels
+        group's `name` are document-wide
 - **D8.3 — docs and hand-off**
   - [ ] the README, the crate doc, and the skill describe both lanes
 
@@ -66,12 +66,35 @@ runs in seconds and needs no app around it.
   never reaches Leptos's listener on the document, and a read gives what
   the page no longer shows, so a test could pass on a node a re-render
   replaced.
-- A panicking test leaves its container behind because wasm-bindgen-test
-  (0.3.80) catches the trap and runs the next test in the same wasm
-  instance, so the `Page` never drops. A registry of live pages alone
-  cannot tell a leaked page from a live one for the same reason; the fix
-  needs a panic hook chained in front of the harness's, or a test
-  boundary the harness exposes.
+- Decided 2026-12-04: a panic hook, installed at the first `mount` and
+  chained in front of wasm-bindgen-test's, notes that a panic happened,
+  and the next `mount` after one removes every container in the document
+  and unsets the reactive owner the panic left current. The harness
+  (0.3.80) catches a panic's trap and runs the next test in the same wasm
+  instance, so the panicking test's `Page` never drops, and a registry of
+  live pages could not tell it from a live one. The hook removes nothing
+  itself because a panic in an event handler is only logged, and the test
+  goes on reading its page. Any read or action after the panic shows the
+  test went on and clears the note, so that test keeps its pages across a
+  later `mount`. (A first version marked the containers in the hook, and
+  the surviving test's next `mount` removed its own page.) The dead
+  test's component is not unmounted: a trap can leave a reactive lock
+  held, and std's wasm `RwLock` aborts on a second lock, which would end
+  the next test with no message. An exception a browser API throws is not
+  a panic, and leaves its container in place.
+- Decided 2026-12-01: `type_text` fires `change` straight after `input`,
+  where a browser waits for the field to be committed; `check` clicks the
+  box, so the browser fires `click`, `input`, and `change` itself; and
+  `press` fires `keydown` and `keyup` with no default action, so a test of
+  what Enter does to text being typed stays end to end.
+- Decided 2026-12-04: an action that changes nothing fires what a browser
+  would. `choose` on the option already chosen fires nothing, as `check`
+  on a checked box does, and `type_text` of the text the field holds fires
+  `input` without `change`. `choose` leaves its option the only one
+  chosen in a `multiple` select, as a plain click does, and `type_text`
+  stops at `maxlength`. `press` sets `key` and leaves `code` and `keyCode`
+  unset: theoria's handlers read `key`, and a table from key to code is a
+  helper no consumer has asked for.
 - Each action fires named events rather than replaying a browser's whole
   sequence (no pointer events, no focus changes between keys).
 - The runner must be the wasm-bindgen version `Cargo.lock` records, or it
