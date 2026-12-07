@@ -281,6 +281,17 @@ every commit, and in all three browsers in CI. The `browser` job in
 side: GitHub's Ubuntu image has Chrome, a matching chromedriver, and
 Firefox, and its macOS image has Safari.
 
+## Agent skill
+
+`skills/leptotes/` is an agent skill for writing and reviewing component
+tests with leptotes, in either lane, and for deciding whether a check
+belongs in a leptotes test or an end-to-end one. Install it into a
+project with
+
+```bash
+npx skills add padamson/leptotes
+```
+
 ## Development
 
 See [CLAUDE.md](CLAUDE.md) for development commands.

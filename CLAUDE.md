@@ -117,10 +117,10 @@ Dependabot malware alerts, and the crate's Trusted Publisher.
 
 ## Agent skills
 
-`skills/leptotes/` is the skill this crate will ship to consumers. It
-stays hidden from installers (`metadata.internal: true`) until the API
-settles. Edits to it must bump `metadata.version` in its `SKILL.md`; the pre-commit hook
-and the `Skill version guard` CI job both enforce that.
+`skills/leptotes/` is the skill this crate ships to consumers, installed
+with `npx skills add padamson/leptotes`. Edits to it must bump
+`metadata.version` in its `SKILL.md`; the pre-commit hook and the `Skill
+version guard` CI job both enforce that.
 
 Skills of tools this crate depends on are managed installs, not vendored:
 `skills-lock.json` (tracked) records each source and a content hash, and

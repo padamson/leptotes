@@ -3,16 +3,12 @@ name: leptotes
 description: Use when writing or reviewing component tests for Leptos with the leptotes crate, in either of its lanes. The native lane (`leptotes::dom`, `leptotes::render`) tests a component's first render under plain `cargo test` or nextest, with no browser. The browser lane (`leptotes::browser`, wasm32, under wasm-bindgen-test) tests what one component does with a click, typed text, a chosen option, a checked box, a blur, or a key press. Also use when writing a new component's first-render tests before the component and its CSS, when setting a crate up to run the browser lane, or when deciding whether a check belongs in a native leptotes test, a leptotes browser test, or a playwright-rs browser test.
 license: MIT OR Apache-2.0
 metadata:
-  version: "0.6.0"
-  internal: true
+  version: "0.6.1"
 ---
 
 # leptotes
 
-<!--
-Hidden from installers (`metadata.internal: true`) until the API settles.
-Bump `metadata.version` on every content change.
--->
+<!-- Bump `metadata.version` on every content change. -->
 
 ## When to use
 
