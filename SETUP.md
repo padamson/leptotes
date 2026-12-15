@@ -252,8 +252,15 @@ GitHub's OIDC identity for this repo and this workflow. There is no
 ### Install tools
 
 ```bash
-cargo install cargo-nextest cargo-deny cargo-vet cargo-mutants cargo-semver-checks prek
+cargo install cargo-nextest cargo-deny cargo-mutants cargo-semver-checks prek
+cargo install --locked cargo-vet@~0.10
 ```
+
+cargo-vet stays on the minor that CI runs. CI installs cargo-vet through
+`supply-chain.yml` in `padamson/rust-ci-workflows`, and cargo-vet refuses
+an audit store written by a newer minor, so a local 0.11 would turn every
+push and release tag red. Move the `~0.10` only after that workflow's
+cargo-vet has moved and this repo's pin of it has followed.
 
 If any `cargo install` fails with a rustc version mismatch (`requires rustc X.Y.Z or newer, while the currently active rustc version is ...`), run `rustup update stable` — or run `cargo install` from outside any directory containing a `rust-toolchain.toml` override. `cargo install` uses the *active* toolchain, which is directory-scoped when a toolchain file is present in the working tree.
 

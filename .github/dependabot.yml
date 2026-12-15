@@ -81,6 +81,13 @@ updates:
     # other bump with it, or join a group PR already set to auto-merge after
     # an earlier push that bumped only other actions: the hold check is not
     # required, so that PR would merge unreviewed.
+    #
+    # The padamson/rust-ci-workflows pin stays in the group and auto-merges,
+    # though its required checks are the new shared workflows judging their
+    # own bump. Those workflows get no secrets and read-only permissions,
+    # so a bad release could weaken a gate but not reach the App's key.
+    # The review happens once, in rust-ci-workflows, whose Dependabot PRs
+    # merge by hand and whose release tags only an admin can push.
     groups:
       actions:
         patterns:
