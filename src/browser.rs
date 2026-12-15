@@ -22,7 +22,8 @@
 //!     let name = RwSignal::new(String::new());
 //!     let page = mount(move || {
 //!         view! { <input on:input:target=move |ev| name.set(ev.target().value()) /> }
-//!     });
+//!     })
+//!     .await;
 //!
 //!     page.find("input").type_text("Ada").await;
 //!
@@ -42,13 +43,13 @@ use web_sys::wasm_bindgen::JsCast;
 use crate::common::{TOP_LEVEL, collapse_whitespace, the_match, the_root};
 
 /// Mount the view `view_fn` builds into a fresh container in the page's
-/// `<body>`, where a test can act on it.
+/// `<body>`, wait for the first render's microtasks to settle, and return
+/// a [`Page`] a test can act on.
 ///
 /// # Panics
 ///
 /// If the page has no `<body>` to mount into.
-#[must_use = "dropping the Page unmounts the component"]
-pub fn mount<F, V>(view_fn: F) -> Page
+pub async fn mount<F, V>(view_fn: F) -> Page
 where
     F: FnOnce() -> V + 'static,
     V: IntoView + 'static,
@@ -79,10 +80,12 @@ where
         .append_child(&container)
         .expect("leptotes: cannot append the container");
     let unmount = mount_to(container.clone(), view_fn);
-    Page {
+    let page = Page {
         container: Element(container.into()),
         _unmount: Box::new(unmount),
-    }
+    };
+    react().await;
+    page
 }
 
 const CONTAINER: &str = "leptotes-page";
@@ -136,6 +139,7 @@ async fn react() {
 /// a test that sets its own hook after that replaces. A failure that is not
 /// a Rust panic (an exception a browser API throws) leaves the container in
 /// place.
+#[must_use = "dropping the Page unmounts the component"]
 pub struct Page {
     container: Element,
     _unmount: Box<dyn Any>,
@@ -521,9 +525,9 @@ impl Element {
         } else {
             panic!("leptotes: `type_text` types into a text field, not: {self}")
         };
-        dispatch(element, &event("input"));
+        dispatch(element, &event("input", false));
         if changed {
-            dispatch(element, &event("change"));
+            dispatch(element, &event("change", false));
         }
         react().await;
     }
@@ -564,8 +568,8 @@ impl Element {
             for other in options.iter().filter(|other| *other != option) {
                 other.set_selected(false);
             }
-            dispatch(element, &event("input"));
-            dispatch(element, &event("change"));
+            dispatch(element, &event("input", false));
+            dispatch(element, &event("change", false));
         }
         react().await;
     }
@@ -628,6 +632,19 @@ impl Element {
         dispatch(element, &key_event("keyup", key));
         react().await;
     }
+
+    /// Fire a bubbling, cancelable `Event` named `name` at the element,
+    /// with no default action, and let Leptos react.
+    ///
+    /// # Panics
+    ///
+    /// If the element is disabled, printing it; or if it is no longer in
+    /// the page.
+    pub async fn dispatch(&self, name: &str) {
+        let element = self.actionable("dispatch");
+        dispatch(element, &event(name, true));
+        react().await;
+    }
 }
 
 fn is_disabled(element: &web_sys::Element) -> bool {
@@ -682,9 +699,10 @@ fn dispatch(element: &web_sys::Element, event: &web_sys::Event) {
         .expect("leptotes: the browser cannot dispatch an event");
 }
 
-fn event(name: &str) -> web_sys::Event {
+fn event(name: &str, cancelable: bool) -> web_sys::Event {
     let init = web_sys::EventInit::new();
     init.set_bubbles(true);
+    init.set_cancelable(cancelable);
     web_sys::Event::new_with_event_init_dict(name, &init)
         .expect("leptotes: the browser cannot create an event")
 }

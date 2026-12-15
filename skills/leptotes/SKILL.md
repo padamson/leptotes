@@ -3,7 +3,7 @@ name: leptotes
 description: Use when writing or reviewing component tests for Leptos with the leptotes crate, in either of its lanes. The native lane (`leptotes::dom`, `leptotes::render`) tests a component's first render under plain `cargo test` or nextest, with no browser. The browser lane (`leptotes::browser`, wasm32, under wasm-bindgen-test) tests what one component does with a click, typed text, a chosen option, a checked box, a blur, or a key press. Also use when writing a new component's first-render tests before the component and its CSS, when setting a crate up to run the browser lane, or when deciding whether a check belongs in a native leptotes test, a leptotes browser test, or a playwright-rs browser test.
 license: MIT OR Apache-2.0
 metadata:
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # leptotes
@@ -62,13 +62,14 @@ after an event is the browser lane's.
 ## The browser lane
 
 A wasm32 build has `leptotes::browser` in place of `dom` and `render`.
-`mount(|| view! { ... })` puts the component in the page and returns a
-`Page`. A `Page` has the native lane's queries under the same names
-(`find`, `find_all`, `count`, `texts`, `text_contents`, `attrs`, `root`),
-and an `Element` found there adds `value()` and six actions: `click`,
-`type_text`, `choose`, `check`, `blur`, and `press`. Each action fires
-its events at the element and awaits Leptos's reaction, so the next line
-of the test reads the page as it then is.
+`mount(|| view! { ... }).await` puts the component in the page, waits for
+the first render's microtasks to settle, and returns a `Page`. A `Page`
+has the native lane's queries under the same names (`find`, `find_all`,
+`count`, `texts`, `text_contents`, `attrs`, `root`), and an `Element`
+found there adds `value()` and seven actions: `click`, `type_text`,
+`choose`, `check`, `blur`, `press`, and `dispatch`. Each action fires its
+events at the element and awaits Leptos's reaction, so the next line of
+the test reads the page as it then is.
 
 ```rust
 #![cfg(target_arch = "wasm32")]
@@ -83,7 +84,8 @@ async fn a_typed_name_reaches_the_signal() {
     let name = RwSignal::new(String::new());
     let page = mount(move || {
         view! { <input on:input:target=move |ev| name.set(ev.target().value()) /> }
-    });
+    })
+    .await;
 
     page.find("input").type_text("Ada").await;
 
@@ -98,7 +100,7 @@ What to hold to when writing one:
   what this lane has over playwright-rs, which can only read the state
   back through another element's text.
 - **`.await` every action.** One that is not awaited fires nothing.
-- **Bind the page: `let page = mount(..)`.** Dropping a `Page` unmounts
+- **Bind the page: `let page = mount(..).await`.** Dropping a `Page` unmounts
   the component and removes its container. Every test of a file runs in
   one document, one after another, and an `id`, a `<label for>`, and a
   radio group's `name` are document-wide, so the drop at the end of each
@@ -194,17 +196,27 @@ with three things in place:
    driver it finds (geckodriver, safaridriver, then chromedriver), and
    macOS has safaridriver on `PATH`.
 
-Name the test file with `--test`. Without it Cargo builds the native
-lane's tests for wasm32 too, where `leptotes::dom` does not exist.
+Name the test target with `--test` or `--lib`. Without it Cargo builds the
+native lane's tests for wasm32 too, where `leptotes::dom` does not exist.
+For components that are not public (and cannot be imported from `tests/`),
+put the browser tests in `--lib` instead: gate each browser test module
+behind `#[cfg(all(test, target_arch = "wasm32"))]`, gate every native
+(`leptotes::dom`) test module behind
+`#[cfg(all(test, not(target_arch = "wasm32")))]`, and call
+`wasm_bindgen_test_configure!(run_in_browser);` once in a
+`#[cfg(all(test, target_arch = "wasm32"))]` module in the library root.
 
 leptotes's own
 [`scripts/browser-tests.sh`](https://github.com/padamson/leptotes/blob/main/scripts/browser-tests.sh)
 does all three and can be copied into a crate's `scripts/`. It fetches
-the runner and the drivers into `target/tools/` and runs
-`tests/browser.rs` in headless Chrome and Firefox, or in the one browser
-`--browser chrome|firefox|safari` names. Its other arguments go to
-`cargo test` (`-p my-components` for a workspace member). nextest does
-not run wasm32 tests, so this is its own step in a hook and in CI.
+the runner and the drivers into `target/tools/` and runs the tests in
+headless Chrome and Firefox (or in the one browser `--browser
+chrome|firefox|safari` names), running every selected browser before
+exiting non-zero if any failed. Its other arguments go to `cargo test`;
+when none selects a test target (`--lib`, `--test`, ...), it passes
+`--test browser`, so `-p my-components` runs `tests/browser.rs` and
+`-p my-components --lib` runs library tests. nextest does not run wasm32
+tests, so this is its own step in a hook and in CI.
 
 In a sandboxed agent session the run fails, because chromedriver cannot
 create its temporary directories there. The script has to be in the

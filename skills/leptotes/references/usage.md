@@ -69,10 +69,11 @@
 
 ## The browser lane (`leptotes::browser`, wasm32 only)
 
-- `mount<F, V>(view_fn: F) -> Page` where `F: FnOnce() -> V + 'static,
+- `async fn mount<F, V>(view_fn: F) -> Page` where `F: FnOnce() -> V + 'static,
   V: IntoView + 'static`: mounts the view into a fresh container in the
-  page's `<body>`. Dropping the `Page` unmounts it and removes the
-  container. A `Page` prints as its live markup.
+  page's `<body>` and waits for the first render's microtasks to settle.
+  Dropping the `Page` unmounts it and removes the container. A `Page`
+  prints as its live markup.
 - `Page` has `root`, `count`, `find`, `find_all`, `texts`,
   `text_contents`, and `attrs`, and an `Element` has all but `root`, as
   in the native lane, with two differences: `attrs` returns
@@ -115,6 +116,9 @@
   - `press(key)`: fires `keydown`, then `keyup`, for a
     `KeyboardEvent.key` such as `Enter` or `a`, with no default action.
     `code` is empty and `keyCode` is 0.
+  - `dispatch(name)`: fires a bubbling `Event` named `name`, with no
+    default action (for controls whose native click opens a picker, such
+    as `<input type="color">`, or custom events).
 - Every action panics on a disabled element, printing it.
 - After a test panics, the next `mount` removes the containers it finds
   in the document. The panicking test's component is not unmounted, so

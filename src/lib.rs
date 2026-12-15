@@ -42,8 +42,9 @@
 //! A wasm32 build has the `browser` module in their place. `browser::mount`
 //! puts a component in the page and gives a `Page`, which has `dom`'s
 //! queries. An element found there has the actions `click`, `type_text`,
-//! `choose`, `check`, `blur`, and `press`. Each fires its events and awaits
-//! Leptos's reaction, so the test's next line reads the page as it then is.
+//! `choose`, `check`, `blur`, `press`, and `dispatch`. Each fires its
+//! events and awaits Leptos's reaction, so the test's next line reads the
+//! page as it then is.
 //!
 //! The module's own page has an example. It is in the wasm32 build of these
 //! docs (on docs.rs, `wasm32-unknown-unknown` in the platform menu). The

@@ -7,7 +7,7 @@ headless browser and act on it.
 
 **Status:** early. There are two lanes, and the target picks one. A
 native build has `render` and `dom` with its queries. A wasm32 build has
-`browser`, with the same queries and six actions. Both grow only when a
+`browser`, with the same queries and seven actions. Both grow only when a
 component test needs something more. It is not on crates.io yet.
 
 ## What it does
@@ -176,6 +176,7 @@ every browser:
 | `check()` | a click on a checkbox or radio button that is not checked yet (`click`, `input`, `change`) |
 | `blur()` | `blur` then `focusout` |
 | `press(key)` | `keydown` then `keyup`, with no default action: no character typed, no form submitted. The events carry `key` alone: `code` is empty and `keyCode` is 0 |
+| `dispatch(name)` | a bubbling `Event` named `name`, with no default action (for controls whose native click opens a picker, such as `<input type="color">`, or custom events) |
 
 An action panics, printing the element, where a user could not act: on
 a disabled control, a read-only field (`type_text`), or a disabled option
@@ -184,7 +185,7 @@ a disabled control, a read-only field (`type_text`), or a disabled option
 `wasm-bindgen-test` runs every test of a file in one document, one after
 another, and an `id`, a `<label for>`, and a radio group's `name` are
 document-wide. Dropping the `Page` unmounts the component and removes its
-container, so bind it for the length of the test (`let page = mount(..)`).
+container, so bind it for the length of the test (`let page = mount(..).await`).
 A test that panics leaves no container in the document for the next one:
 the next `mount` removes it. Its component is not unmounted, so an effect,
 a timer, or a window listener it set keeps running.
@@ -224,7 +225,8 @@ async fn a_click_updates_the_count() {
     let page = leptotes::browser::mount(|| {
         let count = RwSignal::new(0);
         view! { <button on:click=move |_| count.update(|n| *n += 1)>{count}</button> }
-    });
+    })
+    .await;
     page.find("button").click().await;
     assert_eq!(page.find("button").text(), "1", "{page}");
 }
@@ -260,21 +262,41 @@ The run needs three things a native test run does not:
    runner takes the first it finds, looking for geckodriver, then
    safaridriver, then chromedriver, and macOS has safaridriver on `PATH`.
 
-Then name the test file, since a wasm32 build of the crate's native-lane
+Then name the test target, since a wasm32 build of the crate's native-lane
 tests fails (`leptotes::dom` is not there):
 
 ```bash
 cargo test --target wasm32-unknown-unknown --test browser
 ```
 
+For components that are not public (and cannot be imported from `tests/`),
+put the browser tests in the library target instead:
+
+- Gate each browser test module behind
+  `#[cfg(all(test, target_arch = "wasm32"))]` (for example,
+  `components/controls.browser.tests.rs` declared in `components/mod.rs`).
+- Gate every native (`leptotes::dom`) test module behind
+  `#[cfg(all(test, not(target_arch = "wasm32")))]`, since a wasm32 build
+  has no `leptotes::dom`.
+- Call `wasm_bindgen_test_configure!(run_in_browser);` once in a
+  `#[cfg(all(test, target_arch = "wasm32"))]` module in the library root.
+- Run with `--lib`:
+
+```bash
+cargo test --target wasm32-unknown-unknown --lib
+```
+
 [`scripts/browser-tests.sh`](scripts/browser-tests.sh) does all of that
 for leptotes, and a copy works in another crate from a directory one
 below its root. It fetches the runner and the drivers into
-`target/tools/`, then runs `tests/browser.rs` in headless Chrome and
-Firefox, or in the one browser `--browser chrome|firefox|safari` names.
-Its other arguments go to `cargo test`, so `scripts/browser-tests.sh -p
-my-components` picks a workspace member. Chrome and Firefox have to be
-installed.
+`target/tools/`, then runs the tests in headless Chrome and Firefox (or in
+the one browser `--browser chrome|firefox|safari` names), running every
+selected browser before exiting non-zero if any failed. Its other arguments
+go to `cargo test`; when none selects a test target (`--lib`, `--test`,
+...), it passes `--test browser`, so `scripts/browser-tests.sh -p
+my-components` runs `tests/browser.rs` in that workspace member and
+`scripts/browser-tests.sh -p my-components --lib` runs its library tests.
+Chrome and Firefox have to be installed.
 
 Safari runs only where it may be driven: `sudo safaridriver --enable`,
 and on Safari 27 also Settings › Developer › "Allow remote automation".
