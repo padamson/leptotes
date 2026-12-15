@@ -9,6 +9,13 @@
 - `Dom::root() -> Element`: the one top-level element, a component's
   root. Panics, printing the markup, if there is none or more than one;
   top-level text beside it is not counted.
+- `Dom::classes_without_a_rule(css: &str) -> Vec<&str>`: every class name
+  carried by an element in the `Dom` that appears in no selector of `css`,
+  sorted and deduplicated. Parses the stylesheet's rules (including
+  compound selectors, pseudo-classes, functional pseudo-classes, nested
+  rules, and rules inside at-rules such as `@layer` and `@media`) and
+  ignores comments, strings, declaration values, attribute selectors, and
+  elements inside `<template>`.
 - `Dom` and `Element` share six queries by CSS selector, in document
   order; an `Element`'s see only its descendants:
   - `count(sel) -> usize`

@@ -3,7 +3,7 @@ name: leptotes
 description: Use when writing or reviewing component tests for Leptos with the leptotes crate, in either of its lanes. The native lane (`leptotes::dom`, `leptotes::render`) tests a component's first render under plain `cargo test` or nextest, with no browser. The browser lane (`leptotes::browser`, wasm32, under wasm-bindgen-test) tests what one component does with a click, typed text, a chosen option, a checked box, a blur, or a key press. Also use when writing a new component's first-render tests before the component and its CSS, when setting a crate up to run the browser lane, or when deciding whether a check belongs in a native leptotes test, a leptotes browser test, or a playwright-rs browser test.
 license: MIT OR Apache-2.0
 metadata:
-  version: "0.6.1"
+  version: "0.7.0"
 ---
 
 # leptotes
@@ -35,9 +35,11 @@ exactly only where none appears.
 `leptotes::dom(|| view! { ... })` renders the same way and parses the
 HTML, so the test queries it by CSS selector: `dom.count(sel)`,
 `dom.find(sel)` (exactly one match, or a panic that prints the HTML),
-`dom.find_all(sel)`, `dom.texts(sel)`, `dom.text_contents(sel)`, and
-`dom.attrs(sel, name)`, which keeps a `None` in place of each match that
-lacks the attribute, so its list lines up with `find_all`. An element's
+`dom.find_all(sel)`, `dom.texts(sel)`, `dom.text_contents(sel)`,
+`dom.attrs(sel, name)` (which keeps a `None` in place of each match that
+lacks the attribute, so its list lines up with `find_all`), and
+`dom.classes_without_a_rule(css)`, which returns every class in the markup
+that appears in no selector of `css`. An element's
 `text()` is its `textContent` with the markers left out and its
 whitespace collapsed, so it compares exactly (adjacent elements join with
 nothing between: `<h1>A</h1><p>B</p>` reads `AB`); `text_content()` keeps
@@ -145,11 +147,11 @@ for its first render:
    (`dom.root().attr("class")`),
    so a site's rules build on the component's.
 3. **Every class the markup carries has a rule in the stylesheet.**
-   Split each value of `dom.attrs("[class]", "class")` on whitespace
-   (`.into_iter().flatten()`, since the selector already requires the
-   attribute), and
-   assert that the list of names with no `.name {` in the stylesheet is
-   empty. One helper serves every component's test.
+   Assert that `dom.classes_without_a_rule(css)` is empty
+   (`assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}")`).
+   It parses the stylesheet's selectors (compound rules, pseudo-classes,
+   functional pseudo-classes, nested rules, and rules inside `@layer` or
+   `@media`) and ignores comments, strings, and attribute selectors.
 
 Then write the component and its CSS until those pass.
 

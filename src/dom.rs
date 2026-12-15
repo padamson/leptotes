@@ -2,12 +2,14 @@
 //! can query it by CSS selector.
 
 use std::borrow::Cow;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::ops::Deref;
 
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
-    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, Token, parse_important,
+    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
+    parse_important,
 };
 use html5ever::tendril::TendrilSink;
 use html5ever::tree_builder::TreeBuilderOpts;
@@ -199,6 +201,31 @@ impl Dom {
     #[track_caller]
     pub fn text_contents(&self, selector: &str) -> Vec<String> {
         self.top().text_contents(selector)
+    }
+
+    /// Every class name an element in this `Dom` carries that appears in no
+    /// selector of `css`, sorted and deduplicated.
+    ///
+    /// ```
+    /// use leptos::prelude::*;
+    ///
+    /// let dom = leptotes::dom(|| view! { <button class="btn primary missing">"Go"</button> });
+    /// let css = "@layer app { .btn { color: inherit; } .btn.primary:hover { opacity: 0.9; } }";
+    /// assert_eq!(dom.classes_without_a_rule(css), ["missing"], "{dom}");
+    /// ```
+    #[must_use]
+    pub fn classes_without_a_rule(&self, css: &str) -> Vec<&str> {
+        let ruled = stylesheet_classes(css);
+        let classes: BTreeSet<&str> = self
+            .attrs("[class]", "class")
+            .into_iter()
+            .flatten()
+            .flat_map(str::split_ascii_whitespace)
+            .collect();
+        classes
+            .into_iter()
+            .filter(|class| !ruled.contains(*class))
+            .collect()
     }
 }
 
@@ -543,6 +570,102 @@ impl<'i> QualifiedRuleParser<'i> for StyleAttribute {
 }
 
 impl<'i> RuleBodyItemParser<'i, Declaration<'i>, ()> for StyleAttribute {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        true
+    }
+}
+
+fn stylesheet_classes(css: &str) -> HashSet<String> {
+    let mut classes = StylesheetClasses(HashSet::new());
+    let mut parser = Parser::new(css);
+    for _ in StyleSheetParser::new(&mut parser, &mut classes) {}
+    classes.0
+}
+
+fn collect_selector_classes(
+    input: &mut Parser<'_>,
+    classes: &mut Vec<String>,
+) -> Result<(), ParseError<()>> {
+    while let Ok(token) = input.next() {
+        match token {
+            Token::Semicolon => return Err(ParseError::custom(())),
+            Token::Delim('.') => match input.next_including_whitespace() {
+                Ok(Token::Ident(name)) => classes.push(name.to_string()),
+                Ok(Token::Semicolon) => return Err(ParseError::custom(())),
+                _ => {}
+            },
+            Token::Function(_) => {
+                input.parse_nested_block(|block| collect_selector_classes(block, classes))?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+struct StylesheetClasses(HashSet<String>);
+
+impl<'i> QualifiedRuleParser<'i> for StylesheetClasses {
+    type Prelude = Vec<String>;
+    type QualifiedRule = ();
+    type Error = ();
+
+    fn parse_prelude(
+        &mut self,
+        input: &mut Parser<'i>,
+    ) -> Result<Self::Prelude, ParseError<Self::Error>> {
+        let mut found = Vec::new();
+        collect_selector_classes(input, &mut found)?;
+        Ok(found)
+    }
+
+    fn parse_block(
+        &mut self,
+        prelude: Self::Prelude,
+        _: &ParserState,
+        input: &mut Parser<'i>,
+    ) -> Result<Self::QualifiedRule, ParseError<Self::Error>> {
+        self.0.extend(prelude);
+        for _ in RuleBodyParser::new(input, self) {}
+        Ok(())
+    }
+}
+
+impl<'i> AtRuleParser<'i> for StylesheetClasses {
+    type Prelude = ();
+    type AtRule = ();
+    type Error = ();
+
+    fn parse_prelude(
+        &mut self,
+        _: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+    ) -> Result<Self::Prelude, ParseError<Self::Error>> {
+        while input.next().is_ok() {}
+        Ok(())
+    }
+
+    fn parse_block(
+        &mut self,
+        (): Self::Prelude,
+        _: &ParserState,
+        input: &mut Parser<'i>,
+    ) -> Result<Self::AtRule, ParseError<Self::Error>> {
+        for _ in RuleBodyParser::new(input, self) {}
+        Ok(())
+    }
+}
+
+impl DeclarationParser<'_> for StylesheetClasses {
+    type Declaration = ();
+    type Error = ();
+}
+
+impl RuleBodyItemParser<'_, (), ()> for StylesheetClasses {
     fn parse_declarations(&self) -> bool {
         true
     }
@@ -1192,5 +1315,149 @@ mod tests {
     fn style_skips_a_comment() {
         let dom = styled("/* a; b */ color: /* c */ red /* d */");
         assert_eq!(dom.find("p").style("color"), Some("red"), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_is_empty_when_every_class_has_a_rule() {
+        let dom = Dom::parse(r#"<div class="card"><button class="btn primary">Go</button></div>"#);
+        let css =
+            ".card { display: block; } .btn { color: inherit; } .primary { font-weight: 700; }";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_returns_missing_classes_sorted_and_deduplicated() {
+        let dom = Dom::parse(r#"<div class="zeta alpha"><span class="beta alpha">x</span></div>"#);
+        let css = ".beta { color: red; }";
+        assert_eq!(dom.classes_without_a_rule(css), ["alpha", "zeta"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_elements_without_classes_and_templates() {
+        let dom = Dom::parse(
+            r#"<div class="  ">plain<template><span class="in-template">x</span></template></div>"#,
+        );
+        assert_eq!(dom.classes_without_a_rule(""), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_accepts_compound_pseudo_combinator_and_list_selectors() {
+        let dom = Dom::parse(r#"<div class="a b c d e f g"><button class="h">x</button></div>"#);
+        let css = "
+            .a.b { color: red; }
+            .c:hover { color: blue; }
+            .d::before { content: ''; }
+            .e > .f { margin: 0; }
+            .g, button.h { padding: 0; }
+        ";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_accepts_classes_inside_functional_pseudo_classes() {
+        let dom = Dom::parse(r#"<div class="a b c d">x</div>"#);
+        let css = ":is(.a, .b) { color: red; } :where(.c):not(.d) { color: blue; }";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_accepts_rules_inside_at_rules() {
+        let dom = Dom::parse(r#"<div class="layered dark supported">x</div>"#);
+        let css = "
+            @layer pyle {
+                .layered { display: block; }
+                @media (prefers-color-scheme: dark) {
+                    .dark { color: white; }
+                }
+            }
+            @supports (display: grid) {
+                .supported { display: grid; }
+            }
+        ";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_accepts_nested_rules() {
+        let dom = Dom::parse(r#"<div class="parent child sub nested-media">x</div>"#);
+        let css = "
+            .parent {
+                color: black;
+                & .child { color: red; }
+                a:hover .sub { color: green; }
+                @media (min-width: 1px) {
+                    .nested-media { color: blue; }
+                }
+            }
+        ";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_comments_strings_and_attribute_selectors() {
+        let dom = Dom::parse(r#"<div class="in-comment in-content in-attr">x</div>"#);
+        let css = r#"
+            /* .in-comment { color: red; } */
+            .real { content: ".in-content { color: red; }"; }
+            [class=".in-attr"] { color: blue; }
+        "#;
+        assert_eq!(
+            dom.classes_without_a_rule(css),
+            ["in-attr", "in-comment", "in-content"],
+            "{dom}"
+        );
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_a_dot_separated_by_whitespace() {
+        let dom = Dom::parse(r#"<div class="spaced">x</div>"#);
+        let css = ". spaced { color: red; }";
+        assert_eq!(dom.classes_without_a_rule(css), ["spaced"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_a_class_like_token_in_a_declaration_value() {
+        let dom = Dom::parse(r#"<div class="other orphan">x</div>"#);
+        let css = ".other { background: image-set(foo.orphan 1x); }";
+        assert_eq!(dom.classes_without_a_rule(css), ["orphan"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_a_prelude_containing_a_semicolon() {
+        let dom = Dom::parse(r#"<div class="orphan after">x</div>"#);
+        let css = ".orphan; .after { color: red; }";
+        assert_eq!(
+            dom.classes_without_a_rule(css),
+            ["after", "orphan"],
+            "{dom}"
+        );
+    }
+
+    #[test]
+    fn classes_without_a_rule_ignores_a_prelude_with_a_semicolon_directly_after_a_dot() {
+        let dom = Dom::parse(r#"<div class="after">x</div>"#);
+        let css = ".; .after { color: red; }";
+        assert_eq!(dom.classes_without_a_rule(css), ["after"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_splits_classes_on_ascii_whitespace_only() {
+        let dom = Dom::parse("<div class=\"a\u{a0}b\">x</div>");
+        let css = ".a { color: red; } .b { color: blue; }";
+        assert_eq!(dom.classes_without_a_rule(css), ["a\u{a0}b"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_decodes_css_escapes_and_is_case_sensitive() {
+        let dom = Dom::parse(r#"<div class="foo:bar btn">x</div>"#);
+        let css = r".foo\:bar { color: red; } .Btn { color: blue; }";
+        assert_eq!(dom.classes_without_a_rule(css), ["btn"], "{dom}");
+    }
+
+    #[test]
+    fn classes_without_a_rule_recovers_after_an_at_rule_without_a_block() {
+        let dom = Dom::parse(r#"<div class="after">x</div>"#);
+        let css = "@layer base, app; .after { color: red; }";
+        assert_eq!(dom.classes_without_a_rule(css), Vec::<&str>::new(), "{dom}");
     }
 }

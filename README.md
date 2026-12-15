@@ -106,7 +106,11 @@ answers for `padding-left` nor resets it.
 `dom.root()` is the one element a component renders at its root, and
 panics if it renders none or more than one; text beside it is not
 counted (a whole document's top level is what its `<head>` and `<body>`
-held). `:scope > *` selects the top-level elements, of a `Dom` or of an
+held). `dom.classes_without_a_rule(css)` returns every class name carried
+by an element in the `Dom` that appears in no selector of `css`, sorted
+and deduplicated (parsing compound rules, pseudo-classes, nested rules,
+and rules inside `@layer` or `@media`, while ignoring comments, strings,
+and attribute selectors). `:scope > *` selects the top-level elements, of a `Dom` or of an
 `Element`. A `Dom` prints as the rendered HTML, so `"{dom}"` makes a
 failure message show what was rendered.
 
