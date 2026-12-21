@@ -101,16 +101,19 @@ classic omission) means a bump merges with that job red.
 - `Test on ubuntu-latest`, `Test on macos-latest`, `Test on windows-latest`
 - `supply-chain / License & Dependency Check`, `supply-chain / Supply Chain Review`
 - `mutation / Mutation Testing (diff)`, `Skill version guard`
+- `Hold a PR that edits this workflow`, `Turn off auto-merge on a held PR`
 
 The `supply-chain /` and `mutation /` prefixes are the calling jobs in
 `security.yml`; the jobs themselves live in `padamson/rust-ci-workflows`.
 `semver-preview / Semver preview` stays off the list. It is the early warning for the
 release's semver gate, and on 0.x a deliberate breaking change turns it
 red until the release that bumps the version, which would block every
-merge in between. `dependabot-auto-merge.yml`'s two jobs, `Hold a PR that
-edits this workflow` and `Enable auto-merge`, stay off too: they are the
-merge machinery, not checks on the change, and the hold's red is what
-marks a PR you merge by hand (Dependabot auto-merge, below).
+merge in between. `dependabot-auto-merge.yml`'s `Enable auto-merge` job
+stays off too: it is the merge machinery, not a check on the change. Its
+`Hold a PR that edits this workflow` and `Turn off auto-merge on a held PR`
+jobs are required so GitHub waits for them on every push to an armed
+Dependabot PR; on non-Dependabot PRs both skip and report success
+(Dependabot auto-merge, below).
 
 **"Require branches to be up to date" stays off** (`strict: false`).
 With it on, the second green Dependabot PR of the week is stale the moment
@@ -183,12 +186,16 @@ run. Until the App and its secrets exist, minting the token fails, so
 every Dependabot PR shows a red **Enable auto-merge** check and waits for
 you to merge it by hand. That check is not required, so the red is a
 reminder, not a block. A Dependabot PR that edits
-`dependabot-auto-merge.yml` itself shows a red **Hold a PR that edits this
-workflow** check instead, and **Enable auto-merge** is skipped: a bump of
-the token action would otherwise run with the App's key before review.
-Read the bump and merge it by hand. `dependabot.yml` keeps that action out
-of the weekly actions group, so its bump arrives as a PR of its own and
-the rest of the week's action bumps still merge on their own.
+`dependabot-auto-merge.yml` or bumps an untrusted pre-commit hook shows a
+red **Hold a PR that edits this workflow** check instead, **Turn off
+auto-merge on a held PR** disarms it if an earlier push armed it, and
+**Enable auto-merge** is skipped: a bump of the token action would
+otherwise run with the App's key before review. Both hold and disarm are
+required checks, so the red blocks auto-merge until you review the bump
+and merge it by hand. `dependabot.yml` keeps that action out of the weekly
+actions group, and names only `cargo-lockpatrol` and `rust-ci-workflows`
+in the `hooks` group, so a held bump arrives as a PR of its own and the
+rest of the week's bumps still merge on their own.
 
 The script turns on **Allow auto-merge** (with it off, the workflow's `gh
 pr merge --auto` fails and nothing merges) and **Automatically delete
