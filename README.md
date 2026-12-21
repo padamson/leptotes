@@ -320,7 +320,7 @@ npx skills add padamson/leptotes
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for development commands.
+See [AGENTS.md](AGENTS.md) for development commands.
 
 ### Prerequisites
 

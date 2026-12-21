@@ -9,6 +9,12 @@ user-id = 189 # Andrew Gallant (BurntSushi)
 start = "2019-03-28"
 end = "2027-11-15"
 
+[[trusted.any_spawner]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
+
 [[trusted.anyhow]]
 criteria = "safe-to-deploy"
 user-id = 3618 # David Tolnay (dtolnay)
@@ -69,6 +75,12 @@ user-id = 6743 # Ed Page (epage)
 start = "2024-10-23"
 end = "2027-11-15"
 
+[[trusted.const_str_slice_concat]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
+
 [[trusted.displaydoc]]
 criteria = "safe-to-deploy"
 user-id = 1139 # Manish Goregaokar (Manishearth)
@@ -86,6 +98,12 @@ criteria = "safe-to-deploy"
 user-id = 539 # Josh Stone (cuviper)
 start = "2019-04-02"
 end = "2027-11-15"
+
+[[trusted.either_of]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
 
 [[trusted.equivalent]]
 criteria = "safe-to-deploy"
@@ -146,6 +164,12 @@ criteria = "safe-to-deploy"
 user-id = 359 # Sean McArthur (seanmonstar)
 start = "2019-04-05"
 end = "2027-11-15"
+
+[[trusted.hydration_context]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
 
 [[trusted.icu_collections]]
 criteria = "safe-to-deploy"
@@ -255,6 +279,48 @@ user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
 
+[[trusted.js-sys]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
+
+[[trusted.leptos]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2022-10-07"
+end = "2027-12-21"
+
+[[trusted.leptos_config]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2022-12-05"
+end = "2027-12-21"
+
+[[trusted.leptos_dom]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2022-10-07"
+end = "2027-12-21"
+
+[[trusted.leptos_hot_reload]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2023-03-03"
+end = "2027-12-21"
+
+[[trusted.leptos_macro]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2022-10-07"
+end = "2027-12-21"
+
+[[trusted.leptos_server]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2022-11-04"
+end = "2027-12-21"
+
 [[trusted.libc]]
 criteria = "safe-to-deploy"
 user-id = 1
@@ -297,6 +363,12 @@ user-id = 2915 # Amanieu d'Antras (Amanieu)
 start = "2019-05-04"
 end = "2027-11-25"
 
+[[trusted.log]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:rust-lang/log"
+start = "2026-10-30"
+end = "2027-12-21"
+
 [[trusted.memchr]]
 criteria = "safe-to-deploy"
 user-id = 189 # Andrew Gallant (BurntSushi)
@@ -314,6 +386,24 @@ criteria = "safe-to-deploy"
 user-id = 2017 # Matt Brubeck (mbrubeck)
 start = "2019-02-26"
 end = "2027-11-25"
+
+[[trusted.next_tuple]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-28"
+end = "2027-12-21"
+
+[[trusted.oco_ref]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-16"
+end = "2027-12-21"
+
+[[trusted.or_poisoned]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
 
 [[trusted.parking_lot]]
 criteria = "safe-to-deploy"
@@ -339,11 +429,47 @@ user-id = 1139 # Manish Goregaokar (Manishearth)
 start = "2020-04-20"
 end = "2027-11-15"
 
+[[trusted.phf]]
+criteria = "safe-to-deploy"
+user-id = 51017 # Yuki Okushi (JohnTitor)
+start = "2021-06-17"
+end = "2027-12-21"
+
+[[trusted.phf_codegen]]
+criteria = "safe-to-deploy"
+user-id = 51017 # Yuki Okushi (JohnTitor)
+start = "2021-06-17"
+end = "2027-12-21"
+
+[[trusted.phf_generator]]
+criteria = "safe-to-deploy"
+user-id = 51017 # Yuki Okushi (JohnTitor)
+start = "2021-06-17"
+end = "2027-12-21"
+
+[[trusted.phf_macros]]
+criteria = "safe-to-deploy"
+user-id = 51017 # Yuki Okushi (JohnTitor)
+start = "2021-06-17"
+end = "2027-12-21"
+
+[[trusted.phf_shared]]
+criteria = "safe-to-deploy"
+user-id = 51017 # Yuki Okushi (JohnTitor)
+start = "2021-06-17"
+end = "2027-12-21"
+
 [[trusted.pin-project]]
 criteria = "safe-to-deploy"
 user-id = 33035 # Taiki Endo (taiki-e)
 start = "2019-03-02"
 end = "2027-11-15"
+
+[[trusted.pin-project]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:taiki-e/pin-project"
+start = "2026-02-27"
+end = "2027-12-21"
 
 [[trusted.pin-project-internal]]
 criteria = "safe-to-deploy"
@@ -351,11 +477,23 @@ user-id = 33035 # Taiki Endo (taiki-e)
 start = "2019-08-11"
 end = "2027-11-15"
 
+[[trusted.pin-project-internal]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:taiki-e/pin-project"
+start = "2026-02-27"
+end = "2027-12-21"
+
 [[trusted.pin-project-lite]]
 criteria = "safe-to-deploy"
 user-id = 33035 # Taiki Endo (taiki-e)
 start = "2019-10-22"
 end = "2027-11-15"
+
+[[trusted.pin-project-lite]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:taiki-e/pin-project-lite"
+start = "2026-02-27"
+end = "2027-12-21"
 
 [[trusted.potential_utf]]
 criteria = "safe-to-deploy"
@@ -374,6 +512,24 @@ criteria = "safe-to-deploy"
 user-id = 3618 # David Tolnay (dtolnay)
 start = "2019-04-23"
 end = "2027-11-15"
+
+[[trusted.reactive_graph]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-28"
+end = "2027-12-21"
+
+[[trusted.reactive_stores]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-10-08"
+end = "2027-12-21"
+
+[[trusted.reactive_stores_macro]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-10-08"
+end = "2027-12-21"
 
 [[trusted.regex]]
 criteria = "safe-to-deploy"
@@ -441,6 +597,24 @@ user-id = 6743 # Ed Page (epage)
 start = "2023-01-20"
 end = "2027-11-15"
 
+[[trusted.server_fn]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2023-03-02"
+end = "2027-12-21"
+
+[[trusted.server_fn_macro]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2023-03-02"
+end = "2027-12-21"
+
+[[trusted.server_fn_macro_default]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2023-03-02"
+end = "2027-12-21"
+
 [[trusted.slab]]
 criteria = "safe-to-deploy"
 user-id = 6741 # Alice Ryhl (Darksonn)
@@ -459,6 +633,12 @@ user-id = 3618 # David Tolnay (dtolnay)
 start = "2019-03-01"
 end = "2027-11-15"
 
+[[trusted.tachys]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-28"
+end = "2027-12-21"
+
 [[trusted.thiserror]]
 criteria = "safe-to-deploy"
 user-id = 3618 # David Tolnay (dtolnay)
@@ -470,6 +650,12 @@ criteria = "safe-to-deploy"
 user-id = 3618 # David Tolnay (dtolnay)
 start = "2019-10-09"
 end = "2027-11-15"
+
+[[trusted.throw_error]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2024-04-27"
+end = "2027-12-21"
 
 [[trusted.tinystr]]
 criteria = "safe-to-deploy"
@@ -549,11 +735,23 @@ user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
 
+[[trusted.wasm-bindgen]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
+
 [[trusted.wasm-bindgen-futures]]
 criteria = "safe-to-deploy"
 user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
+
+[[trusted.wasm-bindgen-futures]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
 
 [[trusted.wasm-bindgen-macro]]
 criteria = "safe-to-deploy"
@@ -561,7 +759,25 @@ user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
 
+[[trusted.wasm-bindgen-macro]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
+
 [[trusted.wasm-bindgen-macro-support]]
+criteria = "safe-to-deploy"
+user-id = 1
+start = "2019-03-04"
+end = "2027-11-15"
+
+[[trusted.wasm-bindgen-macro-support]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
+
+[[trusted.wasm-bindgen-shared]]
 criteria = "safe-to-deploy"
 user-id = 1
 start = "2019-03-04"
@@ -569,9 +785,9 @@ end = "2027-11-15"
 
 [[trusted.wasm-bindgen-shared]]
 criteria = "safe-to-deploy"
-user-id = 1
-start = "2019-03-04"
-end = "2027-11-15"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
 
 [[trusted.wasm-bindgen-test]]
 criteria = "safe-to-deploy"
@@ -591,11 +807,29 @@ trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
 start = "2026-04-28"
 end = "2027-11-29"
 
+[[trusted.wasm_split_helpers]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2025-07-20"
+end = "2027-12-21"
+
+[[trusted.wasm_split_macros]]
+criteria = "safe-to-deploy"
+user-id = 130155 # Greg Johnston (gbj)
+start = "2025-07-20"
+end = "2027-12-21"
+
 [[trusted.web-sys]]
 criteria = "safe-to-deploy"
 user-id = 1
 start = "2019-03-04"
 end = "2027-11-15"
+
+[[trusted.web-sys]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:wasm-bindgen/wasm-bindgen"
+start = "2026-04-28"
+end = "2027-12-21"
 
 [[trusted.winapi-util]]
 criteria = "safe-to-deploy"

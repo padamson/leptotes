@@ -65,9 +65,9 @@ if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>&1); then
 fi
 
 # The jobs a PR runs that gate a merge. Semver preview, the full mutation
-# run and the auto-merge workflow's two jobs stay off on purpose (SETUP.md,
-# "Branch protection"). Skill version guard exists only while skills/ does.
-required_checks() {
+# run, and Enable auto-merge stay off on purpose (SETUP.md, "Branch
+# protection"). Skill version guard exists only while skills/ does.
+required_checks_on_main() {
   printf '%s\n' \
     "MSRV Check" \
     "Lint" \
@@ -81,6 +81,19 @@ required_checks() {
     "supply-chain / Supply Chain Review" \
     "mutation / Mutation Testing (diff)"
   if [ -d skills ]; then echo "Skill version guard"; fi
+}
+
+# Required checks from pull_request-only workflows: GitHub requires them on
+# PRs, and they never report on main's HEAD, so check_reported skips them.
+required_pr_only_checks() {
+  printf '%s\n' \
+    "Hold a PR that edits this workflow" \
+    "Turn off auto-merge on a held PR"
+}
+
+required_checks() {
+  required_checks_on_main
+  required_pr_only_checks
 }
 
 # Every tag pattern release.yml triggers on, for the ruleset and the release
@@ -378,7 +391,7 @@ reported_on_main() {
 check_reported() {
   local reported missing
   reported=$(reported_on_main 2>&1) || { detail=$reported; return 2; }
-  missing=$(required_checks | missing_from "$reported")
+  missing=$(required_checks_on_main | missing_from "$reported")
   [ -z "$missing" ] && return 0
   detail="never reported on main's HEAD: $missing; push main, or fix the list in this script"; return 1
 }
