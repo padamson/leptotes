@@ -41,8 +41,10 @@ prek install --overwrite   # --overwrite replaces any legacy pre-commit hook
 
 Hooks mirror CI checks: fmt, clippy (native and wasm32), check, nextest,
 doctest (native, and the browser lane's examples compiled for wasm32),
-the browser tests in Chrome and Firefox, deny, vet, the skill version
-guard, and lockpatrol.
+the browser tests in Chrome and Firefox, deny, vet, lockpatrol, and, from
+`padamson/rust-ci-workflows`, the sibling-requirement check
+(`sibling-reqs`, which needs `jq`) and the skill version guard
+(`skill-version-bumped`).
 
 Before a session's first commit in a clone, it checks that
 `.git/hooks/pre-commit` exists and that its second line reads
@@ -187,19 +189,26 @@ step is not a no-op. Neither runs the wasm32 browser lane, which is
 ## Release process
 
 1. Update version in `Cargo.toml`
-2. Update `CHANGELOG.md`
+2. Update `CHANGELOG.md` with a `## [X.Y.Z] - YYYY-MM-DD` section
 3. Commit: `git commit -m "Release vX.Y.Z"`
 4. Tag: `git tag vX.Y.Z`
 5. Push: `git push origin main --tags`
 
-The tag triggers CI, which checks each crate's semver against its latest
-crates.io release, then builds and tests while it runs `cargo deny` and
-`cargo vet` on the tagged commit (by calling the shared `supply-chain.yml`
-that `security.yml` also calls), publishes to crates.io only once both
-have passed, and creates a GitHub Release. A crate not yet on crates.io
-skips the semver check, and a version already there skips the publish;
-any other answer from crates.io fails the run, and so does a tag that no
-publishable crate's version matches.
+The tag triggers CI, which first checks the hand-written versions: a tag
+that no publishable crate's version matches fails the run, as does a
+`CHANGELOG.md` with no section for the tag's version, and so does any
+publishable crate that requires a workspace sibling at anything but the
+sibling's full current version (`0.4.1`, not `0.4`). The hook (on a
+commit that touches a `Cargo.toml`) and the `Lint` job (on every push
+and PR) run that last check first, so the tag's run is the backstop.
+Then, side by side, it checks each crate's semver against its latest
+crates.io release, builds and tests, and runs
+`cargo deny` and `cargo vet` on the tagged commit (by calling the shared
+`supply-chain.yml` that `security.yml` also calls). It publishes to
+crates.io only once all of them have passed, and creates a GitHub Release.
+A crate not yet on crates.io skips the semver check, and a version
+already there skips the publish; any other answer from crates.io fails
+the run.
 
 A crate's first version is published by hand, since crates.io adds a
 trusted publisher only to a crate that exists. Then add `[policy.<crate>]
