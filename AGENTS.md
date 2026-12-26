@@ -54,10 +54,16 @@ install writes `.git/hooks`, which the sandbox protects. A commit made
 without the hook goes in unchecked and nothing reports it, so a session
 never says hooks ran on a commit it has not checked this way.
 
-Run `prek` as the first command of its own Bash call. `prek` is in the
-sandbox's `excludedCommands`, which match only the command that starts
-the call, so `git add -A && prek run --all-files` runs prek sandboxed and
-`end-of-file-fixer` fails opening `.claude/settings.json`.
+In a session `prek` and its hooks run inside the sandbox, whether prek
+is typed (`prek run --all-files`) or `git commit` starts it.
+`.claude/settings.json` lists `prek *` and `scripts/browser-tests.sh`
+under `excludedCommands`, but managed settings that turn
+`allowUnsandboxedCommands` off make Claude Code ignore a repo's list.
+`end-of-file-fixer` opens every file for writing and is denied on
+`.claude/settings.json`, so the hook excludes that file. `browser-tests`
+fails there (Manual checks), so a commit that touches a file it covers
+(`src/browser.rs`, `src/common.rs`, `src/lib.rs`, `tests/browser.rs`,
+`Cargo.toml`, `Cargo.lock`, or the script) is made from a plain terminal.
 
 ## Manual checks
 
@@ -67,9 +73,8 @@ what a pass looks like; CI is the backstop, not the plan.
 
 **From a plain terminal** (the sandbox blocks these):
 
-- The browser lane, `scripts/browser-tests.sh`, unless the script is in
-  `sandbox.excludedCommands` in `~/.claude/settings.json`: chromedriver
-  cannot create its temp directories inside the sandbox. It needs Chrome
+- The browser lane, `scripts/browser-tests.sh`: chromedriver cannot
+  create its temp directories inside the sandbox. It needs Chrome
   and Firefox installed, and fetches the drivers and the wasm-bindgen
   runner into `target/tools/`. A pass is `test result: ok` for
   `tests/browser.rs`, once per browser. A Firefox with an update waiting
